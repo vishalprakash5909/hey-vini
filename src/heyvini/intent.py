@@ -143,6 +143,14 @@ def parse_rules(text, apps):
         return {"action": "open_app", "app": words[0]}
     if m and m.group(1) in ("open", "launch", "start", "go to", "switch to") and any(w in apps for w in words) and len(words) <= 3:
         return {"action": "open_app", "app": next(w for w in words if w in apps)}
+    # speech often garbles app names ("kranci roll" for Crunchyroll): close spelling of a known app after open/launch
+    if m and m.group(1) in ("open", "launch", "start", "go to", "switch to") and words:
+        import difflib
+        squashed = "".join(words)
+        keys = {k.replace(" ", ""): k for k in apps}
+        hit = difflib.get_close_matches(squashed, list(keys), n=1, cutoff=0.65)
+        if hit:
+            return {"action": "open_app", "app": keys[hit[0]]}
     # "play Doctor Strange" / "watch Panchayat": hand the title to Google TV's own search
     m2 = re.match(r"^(?:play|watch|find|put on|show me)\s+(?:me\s+)?(?:the\s+)?(?:movie\s+|show\s+|series\s+)?(.+)$", t)
     if m2:

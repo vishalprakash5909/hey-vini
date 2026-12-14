@@ -110,3 +110,14 @@ def test_multiword_app_names_from_sync():
     assert I.parse_rules("open YouTube Music", apps) == {"action": "open_app", "app": "youtube music"}
     assert I.parse_rules("open the play store", apps) == {"action": "open_app", "app": "play store"}
     assert I.parse_rules("open YouTube", apps) == {"action": "open_app", "app": "youtube"}
+
+
+@pytest.mark.parametrize("text,app", [("open kranci roll", "crunchyroll"), ("open nettflix", "netflix"), ("launch hot star", "hotstar"),
+                                       ("open sony lib", "sonyliv")])
+def test_garbled_app_names(text, app):
+    assert I.parse_rules(text, APPS) == {"action": "open_app", "app": app}
+
+
+def test_fuzzy_does_not_open_random_things():
+    for t in ("open banking app", "open the window", "open my mail", "start cooking"):
+        assert I.parse_rules(t, APPS) is None, t
