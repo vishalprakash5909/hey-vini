@@ -155,3 +155,14 @@ def test_series_navigation_goes_to_claude(text, needle):
 def test_series_words_alone_do_nothing(text):
     it = I.parse_rules(text, {"netflix": "x"})
     assert it is None or it["action"] != "screen_task"
+
+
+def test_back_cannot_be_the_first_step_or_repeated(tmp_path):
+    sc = make(tmp_path, {"say": "x", "do": {"type": "key", "key": "back"}},
+              {"say": "x", "do": {"type": "key", "key": "select"}},
+              {"say": "x", "do": {"type": "key", "key": "back"}},
+              {"say": "x", "do": {"type": "key", "key": "back"}},
+              {"say": "x", "do": {"type": "done"}})
+    out = sc.run("goal", lambda s: None)
+    assert sc.tv.keys == ["select", "back"]              # first back refused, one back allowed, the second stops the run
+    assert "Back again" in out or "stopped" in out

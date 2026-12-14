@@ -172,6 +172,11 @@ class Screen:
                     self.tv.key("enter")
                     history.append("typed the search words and pressed enter")
             else:
+                if do["key"] in ("back", "home") and not history:
+                    history.append("refused to press " + do["key"] + " as the first step (it would leave the app)")
+                    continue
+                if do["key"] == "back" and sum(h == "pressed back" for h in history) >= 1:
+                    return said or "I stopped, because pressing Back again would leave the player."
                 self.tv.key(do["key"])
                 history.append("pressed " + do["key"])
             sleep(1.6)
