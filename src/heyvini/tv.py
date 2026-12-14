@@ -198,6 +198,16 @@ class TV:
             return state, now / 1000.0, speed
         return None
 
+    def ensure_playing(self):
+        """Players ignore left/right while paused: resume first (the pause was Vi's, so say so afterwards)."""
+        pb = self.playback()
+        if pb and pb[0] == "PAUSED":
+            self.key("play")
+            self.sleep(1.2)
+            self.resumed = True
+
+    resumed = False
+
     def seek_by(self, seconds):
         presses = min(180, round(abs(seconds) / self.SEEK_STEP))
         if presses == 0:
@@ -207,13 +217,18 @@ class TV:
 
     def seek_to(self, target):
         """Move to an absolute time with left/right keys, then check the position and correct once."""
-        for _ in range(6):                      # each round moves at most 30 min (180 key presses)
+        self.ensure_playing()
+        last = None
+        for _ in range(4):                      # each round moves at most 30 min (180 key presses)
             pb = self.playback()
             if pb is None:
                 return False
             diff = target - pb[1]
             if abs(diff) <= self.SEEK_STEP:
                 return True
+            if last is not None and abs(diff) >= abs(last) - 1:
+                return False                    # the last round did not get closer: this player ignores the keys, stop
+            last = diff
             self.seek_by(diff)
             self.sleep(2.5)
         pb = self.playback()
@@ -426,7 +441,9 @@ class TV:
         if a in ("seek", "seek_to"):
             if self.playback() is None:
                 return "Nothing seems to be playing."
+            self.resumed = False
             if a == "seek":
+                self.ensure_playing()
                 before = self.playback()
                 self.seek_by(intent["seconds"])
                 self.sleep(2.5)
