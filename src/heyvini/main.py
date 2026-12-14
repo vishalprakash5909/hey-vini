@@ -29,6 +29,8 @@ class Vini:
         self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
         self.speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
         self.recent = deque(maxlen=64)
+        self.background = not dry_run          # slow actions (play <title>) run in a thread so "cancel" can interrupt
+        self.bg = None
         self.last_action, self.last_time = None, 0.0
 
     def sync_apps(self):
@@ -96,6 +98,10 @@ class Vini:
         log("action=" + it["action"])              # the action only, never the spoken words
         if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
             threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
+        if it["action"] == "play_title" and self.background:
+            self.start_bg(it)
+            self.last_action, self.last_time = it["action"], time.time()
+            return it
         said = self.tv.execute(it)
         if it["action"] in self.cfg["reply"].get("silent_actions", []) and not said.startswith(("I can't", "That didn't", "I couldn't")):
             self.sound("ack")                       # a quick tick instead of speaking: much faster to chain commands
@@ -104,10 +110,36 @@ class Vini:
         self.last_action, self.last_time = it["action"], time.time()
         return it
 
+    CANCEL = re.compile(r"\b(cancel|never ?mind|abort|stop|wrong|not that|no)\b")
+
+    def start_bg(self, it):
+        if self.bg and self.bg.is_alive():
+            self.tv.cancel.set(); self.bg.join(5)
+
+        def work():
+            said = self.tv.execute(it)
+            self.speak(said)
+        self.tv.cancel.clear()
+        self.bg = threading.Thread(target=work, daemon=True)
+        self.bg.start()
+
+    def maybe_cancel(self, text):
+        """While a slow action runs, 'cancel' / 'stop' / 'never mind' / 'not that' abandons it right away."""
+        if not (self.bg and self.bg.is_alive()) or not text.strip() or len(text.split()) > 6:
+            return False
+        if not self.CANCEL.search(text.lower()):
+            return False
+        log("action=cancel")
+        self.tv.cancel.set()
+        self.speak("Okay, cancelled.")
+        return True
+
     def on_segment(self, seg, next_segment):
         """next_segment(timeout_s) -> audio or None; used to wait for the command after the wake phrase."""
         heard = self.transcribe(seg)
         self.dbg("segment", heard)
+        if self.maybe_cancel(heard):
+            return True
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
         ambient = False
         if not woke:
@@ -133,6 +165,8 @@ class Vini:
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
                 self.dbg("followup", rest)
+                if self.maybe_cancel(rest):
+                    rest = " "
             if not rest.strip():
                 self.speak("I didn't hear a command.")
             else:
@@ -150,6 +184,9 @@ class Vini:
                         break
                     text = self.transcribe(nxt)
                     self.dbg("followup", text)
+                    if self.maybe_cancel(text):
+                        deadline = time.time() + win
+                        continue
                     woke2, rest2 = wake.match_wake(text, self.cfg["wake"]["phrases"])
                     text = rest2 if woke2 else text
                     it = intents.parse(text, self.apps, self.cfg.get("llm"))

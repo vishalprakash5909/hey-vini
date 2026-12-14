@@ -111,3 +111,22 @@ def test_ok_and_play_without_wake_only_while_paused():
     v, spoken, f = make(["turn off the tv"])
     v.tv.playback = lambda: ("PAUSED", 5.0, 1.0)
     assert not v.on_segment("seg", lambda t: None)
+
+
+def test_cancel_word_interrupts_running_background_action():
+    import threading, time as _t
+    v, spoken, f = make(["cancel"])
+    started = threading.Event()
+
+    def slow():
+        started.set()
+        while not v.tv.cancel.is_set():
+            _t.sleep(0.01)
+    v.bg = threading.Thread(target=slow, daemon=True); v.bg.start(); started.wait(1)
+    assert v.on_segment("seg", lambda t: None)
+    assert v.tv.cancel.is_set() and spoken == ["Okay, cancelled."]
+
+
+def test_cancel_word_ignored_when_nothing_is_running():
+    v, spoken, f = make(["cancel"])
+    assert not v.on_segment("seg", lambda t: None) and spoken == []

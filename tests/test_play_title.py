@@ -92,3 +92,23 @@ def test_never_presses_rent_or_buy():
     out = t.execute({"action": "play_title", "title": "dune"})
     assert "rent or buy" in out and "won't pay" in out
     assert len(taps(f)) == 2                      # only the Gemini tab and the search box
+
+
+def test_cancel_stops_play_title_before_pressing_anything():
+    import threading
+    from tests.test_wake_tv import Fake
+    from heyvini.tv import TV
+    f = Fake(vol=12)
+    t = TV(CFG, runner=f, sleeper=lambda s: None, log=lambda m: None)
+    t.ui_nodes = lambda: []
+    calls = {"n": 0}
+    orig = t._nap
+
+    def nap(s):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            t.cancel.set()                   # Vi says "cancel" a moment after starting
+        return orig(s)
+    t._nap = nap
+    assert t.play_title("doctor strange") == "Cancelled."
+    assert t.pending is None

@@ -25,6 +25,10 @@ def wol_packet(mac):
     return b"\xff" * 6 + b * 16
 
 
+class Cancelled(Exception):
+    pass
+
+
 class TV:
     def __init__(self, cfg, runner=default_runner, adb="adb", sleeper=time.sleep, dry_run=False, log=print):
         self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
@@ -34,6 +38,7 @@ class TV:
         pass  # wake now MUTES the TV (duck_volume is no longer used)
         self.max_volume = int(cfg.get("max_volume", 20))      # screen units: voice can never set the TV louder than this
         self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
+        self.cancel = __import__("threading").Event()   # set by 'cancel' while a slow action (play <title>) runs
         self._muted_by_us = False
         self._lock = threading.Lock()
 
@@ -292,18 +297,38 @@ class TV:
         if not restart:
             return said
         for _ in range(12):                      # wait for the player to start (profile pickers can delay it)
-            self.sleep(2.5)
+            self._nap(2.5)
             pb = self.playback()
             if pb and pb[0] == "PLAYING" and pb[1] > 3:
                 return said[:-1] + ", from the beginning." if self.restart_playback() else said + " I couldn't restart it."
         return said + " It didn't start playing, so I couldn't go back to the beginning."
 
+    def _nap(self, seconds):
+        """Sleep in short slices so a spoken 'cancel' stops a slow action within a fraction of a second."""
+        left = float(seconds)
+        while left > 0:
+            if self.cancel.is_set():
+                raise Cancelled()
+            step = min(0.25, left)
+            self.sleep(step)
+            left -= step
+        if self.cancel.is_set():
+            raise Cancelled()
+
     def play_title(self, title, restart=False):
+        self.cancel.clear()
+        try:
+            return self._play_title(title, restart)
+        except Cancelled:
+            self.pending = None
+            return "Cancelled."
+
+    def _play_title(self, title, restart=False):
         """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now.
         restart=True: once it is playing, jump back to the start (otherwise it resumes where you stopped)."""
         self.pending = None
         self.key("home")
-        self.sleep(1.8)
+        self._nap(1.8)
         nodes = self.ui_nodes()
         field = next((n for n in nodes if n["cls"].endswith("EditText")), None)
         if field is None:
@@ -311,19 +336,19 @@ class TV:
             if tab is None:
                 return "I couldn't find Google TV's search."
             self.tap_box(tab["box"])
-            self.sleep(2.2)
+            self._nap(2.2)
             field = next((n for n in self.ui_nodes() if n["cls"].endswith("EditText")), None)
             if field is None:
                 return "I couldn't find Google TV's search box."
         self.tap_box(field["box"])
-        self.sleep(1.2)
+        self._nap(1.2)
         t = title.replace("%", "").replace("'", "").replace(" ", "%s")
         self._adb("shell", "input", "text", f"'{t}'")
-        self.sleep(0.8)
+        self._nap(0.8)
         self.key("enter")
         free, paid = [], []
         for _ in range(6):                               # results take a few seconds
-            self.sleep(1.5)
+            self._nap(1.5)
             free, paid = self._providers(self.ui_nodes())
             if free or paid:
                 break
@@ -333,6 +358,7 @@ class TV:
             return f"I searched for {title}. Please pick from the screen, say select or move down."
         names = list(dict.fromkeys(n for n, _ in free))
         if len(names) == 1:
+            self._nap(0)
             self.tap_box(free[0][1])
             return self._after_play(f"Playing {title} on {names[0]}.", restart)
         self.pending = {"time": __import__("time").time(), "options": free, "title": title, "restart": restart}
