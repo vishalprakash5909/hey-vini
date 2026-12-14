@@ -16,12 +16,14 @@ followup_s = 30           # after a command, keep listening this long without "H
 [stt]
 whisper_bin = "/opt/homebrew/bin/whisper-cli"
 model = "models/ggml-base.en.bin"
+vocab = ["Darshan Raval", "Arijit Singh", "Netflix", "YouTube"]   # names you ask for often: add more
 
 [tv]
 host = "192.168.1.50"    # only this host is ever contacted
 adb_port = 5555
 mac = "00:00:00:00:00:00" # for Wake-on-LAN
 duck_volume = 3           # TV volume while Vini listens (0-15 scale on most Google TVs)
+max_volume = 60           # voice can never set the TV louder than this
 apps = { youtube = "com.google.android.youtube.tv", netflix = "com.netflix.ninja", prime = "com.amazon.amazonvideo.livingroom", hotstar = "in.startv.hotstar", spotify = "com.spotify.tv.android" }
 
 [llm]
@@ -31,7 +33,13 @@ model = "qwen3:8b"
 
 [reply]
 voice = ""                # empty = system default `say` voice
-max_commands_per_minute = 10
+max_commands_per_minute = 40
+silent_actions = ["dpad", "select", "volume_up", "volume_down", "volume_set", "mute", "unmute", "pause", "play", "home", "back"]   # tick instead of speech
 
 [debug]
 log_transcripts = false  # true writes what Vini heard to the local log (tuning only)
+
+[sounds]   # macOS system sound names (/System/Library/Sounds); "" = none
+wake = "Tink"        # Vini is listening
+ack = "Pop"          # quiet confirmation
+end = "Submarine"    # follow-up window closed

@@ -5,13 +5,13 @@ import tomllib, pathlib
 CONF = tomllib.loads((pathlib.Path(__file__).parents[1] / "config.example.toml").read_text())
 
 
-def make(texts):
+def make(texts, silent=None):
     spoken, it = [], iter(texts)
     v = Vini(CONF, dry_run=True, transcribe=lambda a: next(it), speak=spoken.append)
     f = Fake(vol=12)
     from heyvini.tv import TV
     v.tv = TV(CONF["tv"], runner=f, sleeper=lambda s: None, log=lambda m: None)
-    v.cfg = {**CONF, "llm": {"enabled": False}}
+    v.cfg = {**CONF, "llm": {"enabled": False}, "reply": {**CONF["reply"], "silent_actions": silent or []}}
     return v, spoken, f
 
 
@@ -38,7 +38,7 @@ def test_unknown_command_executes_nothing():
     v, spoken, f = make(["hey vini tell me a joke"])
     v.on_segment("seg", lambda t: None)
     assert spoken == ["Sorry, I didn't get that."]
-    assert not any("keyevent" in " ".join(c) or "monkey" in " ".join(c) for c in f.calls)
+    assert not any("monkey" in " ".join(c) or " am " in " ".join(c) for c in f.calls) and f.vol == 12
 
 
 def test_followup_without_wake_word_and_ignores_noise():
@@ -67,3 +67,18 @@ def test_bare_direction_accepted_while_navigating():
     segs = iter(["a", "b", "c", None])
     v.on_segment("seg", lambda t: next(segs))
     assert spoken == ["Opening netflix.", "Right.", "Right.", "Selecting."]
+
+
+def test_silent_actions_tick_instead_of_speaking():
+    v, spoken, f = make(["hey vini volume up", "move right"], silent=["volume_up", "dpad"])
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert spoken == []
+    assert any("keyevent 24" in " ".join(c) for c in f.calls) and any("keyevent 22" in " ".join(c) for c in f.calls)
+
+
+def test_rate_limit_allows_normal_chaining():
+    v, spoken, f = make(["hey vini volume up"] + ["volume up"] * 25, silent=["volume_up"])
+    segs = iter(["a"] * 25 + [None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert "Slow down a little." not in spoken

@@ -32,14 +32,15 @@ class Fake:
             return 0, self.state
         if "--get" in a:
             return 0, f"Volume is {self.vol}"
-        if "--set" in a:
-            self.vol = int(argv[-1])
+        if "keyevent" in a:      # the real TV ignores `--set`; volume keys move it by 3
+            for code in argv[argv.index("keyevent") + 1:]:
+                self.vol += 3 if code == "24" else -3 if code == "25" else 0
         if "connect" in a and "-s" not in argv:
             return 0, "connected to x"
         return 0, ""
 
 
-CFG = {"host": "192.168.1.50", "adb_port": 5555, "mac": "00:00:00:00:00:00", "duck_volume": 3,
+CFG = {"host": "192.168.1.50", "adb_port": 5555, "mac": "00:00:00:00:00:00", "duck_volume": 3, "max_volume": 60,
        "apps": {"youtube": "com.google.android.youtube.tv", "netflix": "com.netflix.ninja"}}
 
 
@@ -69,13 +70,13 @@ def test_search_is_single_quoted_and_encoded():
 def test_duck_and_restore():
     f = Fake(vol=12); t = tv(f)
     t.duck(); assert f.vol == 3
-    t.restore(); assert f.vol == 12
+    t.restore(); assert f.vol == 12  # 12 -> 3 -> 12 via keys
 
 
 def test_volume_command_cancels_restore():
     f = Fake(vol=12); t = tv(f)
     t.duck(); t.execute({"action": "volume_up", "steps": 1}); t.restore()
-    assert f.vol == 3          # user's explicit change is not overwritten by the restore
+    assert f.vol == 6          # ducked to 3, user pressed up once: the restore must not overwrite it
 
 
 def test_unreachable_tv_message_and_no_command():
@@ -105,3 +106,9 @@ def test_segmenter_ignores_blip():
     s = audio.Segmenter(threshold=0.01)
     out = [s.feed(b) for b in [np.full(480, 0.1, dtype="float32")] * 2 + [np.zeros(480, dtype="float32")] * 25]
     assert all(r is None for r in out)
+
+
+def test_voice_volume_capped():
+    f = Fake(); t = tv(f)
+    t.execute({"action": "volume_set", "level": 100})
+    assert f.vol <= 60 + 3 and f.vol >= 57

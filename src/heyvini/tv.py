@@ -29,6 +29,7 @@ class TV:
         self.serial = f"{self.host}:{self.port}"
         self.mac, self.apps = cfg.get("mac"), cfg.get("apps", {})
         self.duck_level = int(cfg.get("duck_volume", 3))
+        self.max_volume = int(cfg.get("max_volume", 60))      # voice can never set the TV louder than this
         self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
         self._saved_volume = None
         self._lock = threading.Lock()
@@ -81,8 +82,31 @@ class TV:
                 return int(tok)
         return None
 
+    VOL_STEP = 3   # measured on the TCL C72K: one volume key = 3 units on the 0-100 scale
+
+    def press(self, name, times=1):
+        """Separate key calls: sending several volume keys in ONE call is read as a held key and the TV accelerates
+        (measured: 2 presses moved 10 -> 20). One key is a predictable 3 units."""
+        ok = True
+        for _ in range(max(1, times)):
+            ok = self._adb("shell", "input", "keyevent", str(KEY[name]))[0] == 0 and ok
+        return ok
+
     def set_volume(self, n):
-        return self._adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(int(n)))[0] == 0
+        """`cmd media_session volume --set` is silently ignored by this TV, so go there with volume keys and verify."""
+        target = int(n)
+        for _ in range(3):
+            cur = self.get_volume()
+            if cur is None:
+                return False
+            diff = target - cur
+            presses = round(abs(diff) / self.VOL_STEP)
+            if presses == 0:
+                return True
+            self.press("volume_up" if diff > 0 else "volume_down", min(presses, 40))
+            self.sleep(0.7)       # the TV reports the new level a moment after the key
+        cur = self.get_volume()
+        return cur is not None and abs(cur - target) <= self.VOL_STEP
 
     def duck(self):
         """Lower the TV while Vini listens; remember the level so restore() can undo it."""
@@ -141,12 +165,12 @@ class TV:
             return f"Searching YouTube for {intent['query']}." if ok else "The search didn't work."
         if a in ("volume_up", "volume_down"):
             self.forget_saved_volume()
-            for _ in range(intent.get("steps", 1)):
-                self.key(a)
+            self.press(a, intent.get("steps", 1))
             return "Volume up." if a == "volume_up" else "Volume down."
         if a == "volume_set":
             self.forget_saved_volume()
-            return f"Volume {intent['level']}." if self.set_volume(intent["level"]) else "That didn't work."
+            lvl = min(intent["level"], self.max_volume)
+            return f"Volume {lvl}." if self.set_volume(lvl) else "That didn't work."
         if a in ("mute", "unmute"):
             self.forget_saved_volume()
             self.key("mute")
@@ -154,8 +178,7 @@ class TV:
         if a == "select":
             return "Selecting." if self.key("select") else "That didn't work."
         if a == "dpad":
-            for _ in range(intent.get("steps", 1)):
-                self.key(intent["dir"])
+            self.press(intent["dir"], intent.get("steps", 1))
             return f"{intent['dir'].capitalize()}."
         if a in ("pause", "play", "home", "back"):
             self.key(a)

@@ -19,7 +19,7 @@ def write_wav(path, audio, rate=16000):
 
 def transcribe_file(wav_path, cfg):
     """whisper.cpp on one short clip. Returns lower-case text ('' on failure)."""
-    argv = [cfg["whisper_bin"], "-m", cfg["model"], "-f", str(wav_path), "-nt", "-np", "-l", "en", "-t", "4", "--prompt", PROMPT]
+    argv = [cfg["whisper_bin"], "-m", cfg["model"], "-f", str(wav_path), "-nt", "-np", "-l", "en", "-t", "4", "--prompt", prompt_for(cfg)]
     r = subprocess.run(argv, capture_output=True, text=True, timeout=60)
     txt = r.stdout.strip()
     for junk in ("[BLANK_AUDIO]", "(silence)", "[ Silence ]"):
@@ -38,6 +38,12 @@ def transcribe(audio, cfg, rate=16000):
 PROMPT = "Hey Vini, turn off the TV. Hey Vini, open YouTube."
 
 
+def prompt_for(cfg):
+    """Base wake prompt plus the names Vi uses often (cfg stt.vocab) so they are spelled right."""
+    vocab = cfg.get("vocab") or []
+    return PROMPT + (" " + ". ".join(vocab) + "." if vocab else "")
+
+
 class Server:
     """whisper.cpp server kept running so the model stays loaded (0.1 s per clip instead of 1-10 s when memory is tight).
     Listens on 127.0.0.1 only. Falls back to the one-shot CLI if it is not available."""
@@ -50,7 +56,7 @@ class Server:
         binary = self.cfg.get("whisper_server_bin", "/opt/homebrew/bin/whisper-server")
         try:
             self.proc = subprocess.Popen([binary, "-m", self.cfg["model"], "--host", "127.0.0.1", "--port", str(self.port),
-                                          "-t", "4", "--prompt", PROMPT, "-nt"],
+                                          "-t", "4", "--prompt", prompt_for(self.cfg), "-nt"],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self.proc = None

@@ -75,3 +75,8 @@ def test_llm_fallback_validated():
         raise OSError("down")
 
     assert I.parse("do something odd", APPS, {"enabled": True, "model": "m", "url": "http://127.0.0.1:1/x"}, boom) is None
+
+
+def test_misheard_volume_number_refused():
+    assert I.parse_rules("set volume 215", APPS) is None
+    assert I.parse_rules("set volume to 15", APPS) == {"action": "volume_set", "level": 15}

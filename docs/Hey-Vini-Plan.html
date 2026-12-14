@@ -151,4 +151,15 @@ Test plan once Vi has done the TV steps: (1) TV off with the voice command, wait
 <li>Mic permission prompt can only be answered at the Mac.</li>
 <li>Whisper hears "Vini" as other words; the matcher accepts a list of variants that can be extended in config.</li>
 </ul>
+<h2 class="pb">12. Update 2026-12-15 (after the first live tests)</h2>
+<ul>
+<li><b>Speed:</b> persistent whisper-server (0.06-0.1 s per clip), sounds instead of spoken acknowledgements, TV volume ducking in the background.</li>
+<li><b>Sounds:</b> a Tink the moment "Hey Vini" is heard, a quiet Pop after quick commands (volume, directions, select, ...), a Submarine when the follow-up window closes. Configurable in <span class="m">[sounds]</span>.</li>
+<li><b>Follow-up mode:</b> after a command Vini keeps listening 30 s without "Hey Vini"; each command restarts it; speech that is not a command is ignored; bare "right/down" only count while navigating.</li>
+<li><b>On-screen control:</b> select/ok/resume, up/down/left/right. Naming buttons on screen is not possible by reading the TV (apps expose no text); it needs screenshot + vision (later phase).</li>
+<li><b>Finding:</b> this TV ignores <span class="m">cmd media_session volume --set</span>. Volume is set with single volume keys (3 units each) and verified by reading the level back; several keys in one call accelerate and overshoot.</li>
+<li><b>Safety:</b> voice volume is capped (<span class="m">tv.max_volume</span> 60); a number above 100 (mis-heard "to fifteen" as "215") is refused; command limit 40 per minute; the agent exits if the mic disappears so launchd restarts it.</li>
+<li><b>Local LLM fallback</b> is off until a small model fits in memory (qwen3:8b cannot load while the Mac swaps).</li>
+<li><b>Names:</b> <span class="m">stt.vocab</span> lists words to spell correctly (artists, shows).</li>
+</ul>
 </body></html>

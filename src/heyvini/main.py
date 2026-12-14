@@ -51,11 +51,17 @@ class Vini:
         navigating = self.last_action in NAV_ACTIONS and time.time() - self.last_time <= 12
         return not navigating
 
-    def chime(self):
-        """Instant acknowledgement (a short system sound), much faster than speaking 'Yes?'."""
+    def sound(self, kind):
+        """Short system sounds are instant: wake = 'listening', ack = 'done', end = 'stopped listening'."""
+        name = self.cfg.get("sounds", {}).get(kind, {"wake": "Tink", "ack": "Pop", "end": "Submarine"}[kind])
+        if not name:
+            return
         if self.dry:
-            log("CHIME"); return
-        subprocess.Popen(["/usr/bin/afplay", "/System/Library/Sounds/Tink.aiff"])
+            log(f"SOUND {kind}"); return
+        subprocess.Popen(["/usr/bin/afplay", f"/System/Library/Sounds/{name}.aiff"])
+
+    def chime(self):
+        self.sound("wake")
 
     def dbg(self, label, text):
         if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
@@ -69,10 +75,14 @@ class Vini:
             self.speak("Sorry, I didn't get that.")
             return None
         if not self.rate_ok():
-            self.speak("Too many commands, please wait a moment.")
+            self.speak("Slow down a little.")
             return None
         log("action=" + it["action"])              # the action only, never the spoken words
-        self.speak(self.tv.execute(it))
+        said = self.tv.execute(it)
+        if it["action"] in self.cfg["reply"].get("silent_actions", []) and not said.startswith(("I can't", "That didn't", "I couldn't")):
+            self.sound("ack")                       # a quick tick instead of speaking: much faster to chain commands
+        else:
+            self.speak(said)
         self.last_action, self.last_time = it["action"], time.time()
         return it
 
@@ -84,10 +94,10 @@ class Vini:
         if not woke:
             return False
         log("wake")
+        self.sound("wake")                          # tells you right away that Vini is listening
         try:
             threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
             if not rest.strip():
-                self.chime()
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
                 self.dbg("followup", rest)
@@ -115,6 +125,8 @@ class Vini:
                         continue
                     done = self.handle_command(text)
                     deadline = time.time() + win       # only a successful command restarts the window
+                if done:
+                    self.sound("end")                  # window closed: say "Hey Vini" again
         finally:
             self.tv.join_duck()
             self.tv.restore()
@@ -148,6 +160,7 @@ def run(cfg, dry_run=False):
     stream, q = audio.stream_blocks(dev, a["sample_rate"])
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")
     last_hb = 0.0
+    last_block = time.time()
     log(f"Hey Vini ready (config {cfg['_path']}, input {dev if dev is not None else 'default'}, dry_run={dry_run})")
 
     def next_segment(timeout):
@@ -174,7 +187,11 @@ def run(cfg, dry_run=False):
                 last_hb = time.time()
             try:
                 block = q.get(timeout=1)
+                last_block = time.time()
             except queue.Empty:
+                if time.time() - last_block > 15:      # mic vanished (device unplugged/asleep): exit, launchd restarts us
+                    log("no audio for 15 s, exiting so launchd restarts")
+                    return
                 continue
             s = seg.feed(block)
             if s is not None:

@@ -34,6 +34,11 @@ def _number(s):
     return total if seen else None
 
 
+def _vol_set(n):
+    """A level above 100 is a mis-heard number ("to fifteen" -> "215"): refuse instead of blasting the TV."""
+    return {"action": "volume_set", "level": n} if n is not None and 0 <= n <= 100 else None
+
+
 def parse_rules(text, apps):
     raw = re.sub(r"[^a-z0-9 ]", " ", text.lower())
     raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
@@ -69,13 +74,13 @@ def parse_rules(text, apps):
         return {"action": "mute"}
     if re.search(r"\bvolume\b", t) or re.search(r"\b(louder|quieter|softer)\b", t):
         if re.search(r"\b(set|to|at)\b", t) and _number(t) is not None and not re.search(r"\b(up|down)\b", t):
-            return {"action": "volume_set", "level": max(0, min(100, _number(t)))}
+            return _vol_set(_number(t))
         if re.search(r"\b(up|raise|increase|louder|higher)\b", t):
             return {"action": "volume_up", "steps": _number(t) if _number(t) and _number(t) <= 10 else 1}
         if re.search(r"\b(down|lower|decrease|quieter|softer|reduce)\b", t):
             return {"action": "volume_down", "steps": _number(t) if _number(t) and _number(t) <= 10 else 1}
         if _number(t) is not None:
-            return {"action": "volume_set", "level": max(0, min(100, _number(t)))}
+            return _vol_set(_number(t))
     # media
     if re.search(r"\b(pause|stop)\b", t):
         return {"action": "pause"}
