@@ -19,16 +19,12 @@ APPS = {"youtube": "x", "netflix": "y"}
     ("skip ahead half an hour", {"action": "seek", "seconds": 1800}),
     ("go to 1 hour 5 minutes", {"action": "seek_to", "seconds": 3900}),
     ("start from 20 minutes", {"action": "seek_to", "seconds": 1200}),
-    ("jump to minute 45", None),
+    ("jump to minute 45", {"action": "seek_to", "seconds": 2700}),
     ("go back", {"action": "back"}),
     ("pause", {"action": "pause"}),
 ])
 def test_rules(text, want):
-    got = I.parse_rules(text, APPS)
-    if want is None:
-        assert got is None or got["action"] not in ("seek", "seek_to")
-    else:
-        assert got == want
+    assert I.parse_rules(text, APPS) == want
 
 
 def test_play_title_restart_flag():

@@ -63,7 +63,7 @@ _UNIT = {"hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600, "minute": 60, "mi
 
 
 def parse_duration(t):
-    """'1 hour 5 minutes', 'ten minutes', 'half an hour', 'a minute' -> seconds (None if no duration)."""
+    """'1 hour 5 minutes', 'ten minutes', 'half an hour', 'a minute', 'minute 30', 'the 45 minute mark' -> seconds."""
     t = t.lower().replace("-", " ")
     if re.search(r"\bhalf an? hour\b", t):
         return 1800
@@ -73,26 +73,63 @@ def parse_duration(t):
         n = 1 if q in ("a", "an") else float(q) if q[0].isdigit() else _NUM[q]
         total += n * _UNIT[m.group(2)]
         found = True
+    if not found:                                   # "minute 30", "minute mark 45", "second 90"
+        m = re.search(r"\b(minute|min|second|sec|hour)\s+(?:mark\s+)?(\d+)\b", t)
+        if m:
+            return int(m.group(2)) * _UNIT[m.group(1)]
     return int(total) if found else None
+
+
+# Many ways to say the same thing (Vi: "for every command have options").
+_ABS = r"(?:go|jump|skip|seek|move|play|start|resume|forward|fast forward|advance|take me|continue|watch|begin|wind|rewind|back)"
+_REL_FWD = r"(?:skip|forward|fast forward|go forward|move forward|jump forward|skip forward|ahead|skip ahead|go ahead|advance|fast forward by|forward by)"
+_REL_BACK = r"(?:rewind|go back|skip back|move back|backward|backwards|back|jump back|skip backward|go backward|reverse|rewind by)"
 
 
 def parse_media_seek(raw):
     if re.match(r"(?:play|watch|put on)\s+(?!it\b|this\b|that\b|from\b|the (?:movie|show|video|episode)\b)\w+", raw) and \
             re.search(r"\bfrom (?:the )?(?:beginning|start|top)$", raw):
         return None                       # "play Doctor Strange from the beginning" is a title search with restart
-    if re.search(r"\b(from (?:the )?(?:beginning|start|top)|start over|restart|play again|from scratch|beginning of|the beginning)\b", raw):
+    if re.search(r"\b(from (?:the )?(?:beginning|start|top)|start over|restart|play again|from scratch|beginning of|the beginning|go to (?:the )?(?:start|top))\b", raw):
         return {"action": "restart"}
-    m = re.search(r"\b(?:go to|jump to|seek to|skip to|start from|play from|move to)\b (.+)$", raw)
-    if m:
-        d = parse_duration(m.group(1))
-        if d is not None:
-            return {"action": "seek_to", "seconds": d}
-    m = re.search(r"\b(skip|forward|fast forward|go forward|jump forward|ahead|rewind|go back|skip back|backward|back|jump back)\b", raw)
-    if m:
-        d = parse_duration(raw)
-        if d:
-            back = re.search(r"\b(rewind|go back|skip back|backward|back|jump back)\b", raw) and not re.search(r"\b(forward|ahead)\b", raw)
-            return {"action": "seek", "seconds": -d if back else d}
+    d = parse_duration(raw)
+    if d is None:
+        return None
+    # absolute time: "go to 30 min", "go at 30 min", "forward to 30 min", "play from 30 min", "start at minute 30", "at 30 minutes"
+    if re.search(rf"\b{_ABS}\b.*\b(to|at|from|till|until|on)\b", raw) or re.match(r"(?:at|from|to)\b", raw):
+        return {"action": "seek_to", "seconds": d}
+    if re.search(r"\b(minute|min|second|sec|hour)\s+(?:mark\s+)?\d+\b", raw) and not re.search(rf"\b{_REL_FWD}|{_REL_BACK}\b", raw):
+        return {"action": "seek_to", "seconds": d}
+    if re.search(rf"\b{_REL_BACK}\b", raw) and not re.search(r"\b(forward|ahead)\b", raw):
+        return {"action": "seek", "seconds": -d}
+    if re.search(rf"\b{_REL_FWD}\b", raw):
+        return {"action": "seek", "seconds": d}
+    return None
+
+
+_TV = r"(?:the )?(?:tv|television)"
+# (regex that must match the WHOLE phrase, action). Several ways to say each command (Vi: "options for every command").
+VARIANTS = [
+    (rf"(?:turn|switch) (?:it )?(?:off|on) (?:the )?sound|turn (?:the )?sound (?:off|on)|sound (?:off|on)|no sound|be quiet|silence|mute(?: {_TV})?", None),
+    (rf"unmute(?: {_TV})?|sound back(?: on)?|bring (?:back )?(?:the )?sound(?: back)?|restore (?:the )?sound|turn (?:on )?(?:the )?sound(?: back)?(?: on)?", "unmute"),
+    (rf"shut ?down(?: {_TV})?|(?:put )?{_TV} (?:to )?sleep|sleep(?: {_TV}| mode)?|power off(?: {_TV})?|{_TV} off|(?:turn|switch) (?:{_TV} |it )?off(?: {_TV})?", "power_off"),
+    (rf"wake(?: up)?(?: {_TV})?|start {_TV}|power on(?: {_TV})?|{_TV} on|(?:turn|switch) (?:{_TV} |it )?on(?: {_TV})?", "power_on"),
+    (r"turn (?:it )?up|more volume|bump(?: up)? (?:the )?volume|(?:make it )?louder|up (?:the )?volume|volume (?:up|higher|increase)", "volume_up"),
+    (r"turn (?:it )?down|less volume|(?:make it )?(?:quieter|softer)|down (?:the )?volume|volume (?:down|lower|decrease)", "volume_down"),
+    (r"pause(?: it| (?:the )?(?:video|movie|show))?|stop(?: it)?|hold on|wait|freeze", "pause"),
+    (r"play(?: it| (?:the )?(?:video|movie|show))?|unpause|keep playing|start playing|resume playing|go on|continue(?: playing)?", "play"),
+    (r"home(?: screen)?|main screen|go (?:to )?(?:the )?home(?: screen)?|take me home|back to (?:the )?home(?: screen)?", "home"),
+    (r"back|go back|previous screen|go (?:to )?(?:the )?previous(?: screen)?|return|step back|go one step back", "back"),
+    (r"confirm|choose|accept", "select"),
+]
+
+
+def parse_variants(raw):
+    for pat, action in VARIANTS:
+        if re.fullmatch(pat, raw):
+            if action is None:                       # the first row: mute family; "sound on"/"turn on the sound" are unmute
+                return {"action": "unmute"} if re.search(r"\bon\b", raw) else {"action": "mute"}
+            return {"action": action, **({"steps": 1} if action in ("volume_up", "volume_down") else {})}
     return None
 
 
@@ -118,6 +155,9 @@ def parse_rules(text, apps):
     if m:
         n = _number(m.group(2) or "") or 1
         return {"action": "dpad", "dir": m.group(1), "steps": max(1, min(10, n))}
+    var = parse_variants(raw)
+    if var:
+        return var
     t = normalize(text)
     if not t:
         return None
