@@ -1,5 +1,5 @@
 #!/bin/bash
-# Hey Vini helper. Usage: bin/heyvini devices | doctor | tv-connect | tv-disconnect | run [--dry-run] | test
+# Hey Vini helper. Usage: bin/heyvini devices | doctor | tv-connect | tv-disconnect | lights-scan | lights-identify | run [--dry-run] | test
 APP="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$APP/.venv/bin/python"; export PYTHONPATH="$APP/src"
 cfg() { "$PY" -c "import sys;from heyvini import config;c=config.load();print(eval(sys.argv[1]))" "$1"; }
@@ -12,6 +12,25 @@ case "${1:-}" in
     echo "Connecting to $H:$P. Watch the TV: tick 'Always allow from this computer' and press OK."
     adb connect "$H:$P"; sleep 2; adb -s "$H:$P" get-state ;;
   tv-disconnect) H=$(cfg 'c["tv"]["host"]'); adb disconnect "$H:$(cfg 'c["tv"].get("adb_port",5555)')"; adb kill-server; echo "ADB disconnected on this Mac. To disable on the TV: Settings > System > Developer options > USB/Network debugging off." ;;
+  lights-scan) "$PY" -c "
+from heyvini import lights
+f = lights.scan()
+print(len(f), 'WiZ bulb(s) answered:')
+for ip, st in sorted(f.items()): print(' ', ip, 'on' if st.get('state') else 'off', st.get('dimming'), st.get('mac'))" ;;
+  lights-identify)
+    # Blinks each bulb once (off, then on again) and asks you which room it is. Run it when you are at home.
+    "$PY" -c "
+import time
+from heyvini import config, lights
+L = lights.Lights(config.load().get('lights', {}))
+for b in L.bulbs:
+    cur = lights.udp(b['ip'], {'method': 'getPilot', 'params': {}}) or {}
+    st = cur.get('result', {})
+    print('Blinking', b['name'], b['ip'], '...')
+    lights.udp(b['ip'], {'method': 'setPilot', 'params': {'state': False}}); time.sleep(1.5)
+    lights.udp(b['ip'], {'method': 'setPilot', 'params': {'state': bool(st.get('state', True)), **({'dimming': st['dimming']} if 'dimming' in st else {})}})
+    input('  Which room is that bulb in? (note it, then press Enter) ')
+" ;;
   doctor)
     echo "config:  $(cfg 'c["_path"]')"
     echo "python:  $("$PY" --version)"

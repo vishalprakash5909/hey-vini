@@ -1,0 +1,100 @@
+import pytest
+from heyvini import intent as I, lights as L
+
+
+class Net:
+    def __init__(self, dim=60, down=()):
+        self.sent, self.dim, self.down = [], dim, set(down)
+
+    def __call__(self, ip, payload, **k):
+        self.sent.append((ip, payload))
+        if ip in self.down:
+            return None
+        if payload["method"] == "getPilot":
+            return {"result": {"state": True, "dimming": self.dim}}
+        return {"result": {"success": True}}
+
+
+CFG = {"bulbs": [{"ip": "10.0.0.1", "name": "bulb 1", "room": "bedroom"}, {"ip": "10.0.0.2", "name": "bulb 2", "room": "bedroom"},
+                 {"ip": "10.0.0.3", "name": "bulb 3", "room": "hall"}]}
+
+
+def lt(**kw):
+    n = Net(**kw)
+    return L.Lights(CFG, send=n), n
+
+
+def test_all_lights_off_and_on():
+    lg, n = lt()
+    assert lg.apply({"op": "power", "value": False}) == "Lights off."
+    assert len(n.sent) == 3 and all(p["params"] == {"state": False} for _, p in n.sent)
+
+
+def test_room_only_touches_its_bulbs():
+    lg, n = lt()
+    assert lg.apply({"op": "power", "value": False, "room": "hall"}) == "Hall off."
+    assert [ip for ip, _ in n.sent] == ["10.0.0.3"]
+    assert "don't know" in lg.apply({"op": "power", "value": True, "room": "garage"})
+
+
+def test_brightness_is_clamped_to_wiz_range():
+    lg, n = lt()
+    lg.apply({"op": "bright", "value": 3})
+    lg.apply({"op": "bright", "value": 400})
+    vals = [p["params"]["dimming"] for _, p in n.sent]
+    assert set(vals) == {10, 100}
+
+
+def test_relative_brightness_reads_then_sets():
+    lg, n = lt(dim=60)
+    assert lg.apply({"op": "bright_rel", "value": -25}) == "Lights dimmer."
+    sets = [p["params"]["dimming"] for _, p in n.sent if p["method"] == "setPilot"]
+    assert sets == [35, 35, 35]
+
+
+def test_colour_scene_and_unknowns():
+    lg, n = lt()
+    assert lg.apply({"op": "color", "value": "blue"}) == "Lights blue."
+    assert n.sent[-1][1]["params"] == {"state": True, "r": 0, "g": 0, "b": 255}
+    assert lg.apply({"op": "scene", "value": "movie"}) == "Movie mode."
+    assert n.sent[-1][1]["params"]["sceneId"] == 18
+    assert "don't know" in lg.apply({"op": "color", "value": "ultraviolet"})
+    assert "don't know" in lg.apply({"op": "scene", "value": "nope"})
+
+
+def test_unreachable_bulbs_are_reported():
+    lg, n = lt(down={"10.0.0.2"})
+    assert "1 of 3 didn't answer" in lg.apply({"op": "power", "value": True})
+    lg, n = lt(down={"10.0.0.1", "10.0.0.2", "10.0.0.3"})
+    assert "didn't answer" in lg.apply({"op": "power", "value": True})
+
+
+def test_no_bulbs_configured():
+    assert "any lights set up" in L.Lights({}).apply({"op": "power", "value": True})
+
+
+@pytest.mark.parametrize("text,want", [
+    ("turn off the lights", {"op": "power", "value": False}), ("lights on", {"op": "power", "value": True}),
+    ("switch on the lights", {"op": "power", "value": True}), ("bedroom lights off", {"op": "power", "value": False, "room": "bedroom"}),
+    ("set the lights to 40 percent", {"op": "bright", "value": 40}), ("dim the lights", {"op": "bright_rel", "value": -25}),
+    ("make the lights brighter", {"op": "bright_rel", "value": 25}), ("make the lights blue", {"op": "color", "value": "blue"}),
+    ("warm lights", {"op": "temp", "value": 2700}), ("relax mode", {"op": "scene", "value": "relax"}),
+    ("movie mode", {"op": "scene", "value": "movie"}), ("hall light off", {"op": "power", "value": False, "room": "hall"}),
+])
+def test_phrases(text, want):
+    I.LIGHT_ROOMS.clear(); I.LIGHT_ROOMS.update({"bedroom", "hall"})
+    got = I.parse_rules(text, {})
+    assert got == {"action": "lights", **want}, got
+
+
+@pytest.mark.parametrize("text,action", [("turn off the tv", "power_off"), ("turn off", "power_off"), ("turn on the tv", "power_on"),
+                                         ("volume up", "volume_up"), ("mute", "mute")])
+def test_tv_commands_are_not_hijacked(text, action):
+    I.LIGHT_ROOMS.clear()
+    assert I.parse_rules(text, {})["action"] == action
+
+
+def test_validate_rejects_bad_light_intents():
+    assert I.validate({"action": "lights", "op": "power", "value": "yes"}, {}) is None
+    assert I.validate({"action": "lights", "op": "format", "value": 1}, {}) is None
+    assert I.validate({"action": "lights", "op": "bright", "value": 30}, {}) == {"action": "lights", "op": "bright", "value": 30}

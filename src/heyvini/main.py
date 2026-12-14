@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import appsync, audio, config, intent as intents, logtrim, stt, wake
 from .screen import Screen, Unavailable
+from .lights import Lights
 from .speak import say
 from .tv import TV
 
@@ -40,6 +41,9 @@ class Vini:
         self.bg = None
         self.screen = None
         self.tv.agent = self.agent
+        self.lights = Lights(cfg.get("lights", {}))
+        intents.LIGHT_ROOMS.clear()
+        intents.LIGHT_ROOMS.update(self.lights.rooms())
         self.last_action, self.last_time = None, 0.0
 
     def sync_apps(self):
@@ -107,6 +111,10 @@ class Vini:
         log("action=" + it["action"])              # the action only, never the spoken words
         if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
             threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
+        if it["action"] == "lights":
+            self.speak(self.lights.apply(it))
+            self.last_action, self.last_time = "lights", time.time()
+            return it
         if it["action"] == "screen_task":
             if not self.cfg.get("claude", {}).get("enabled", True):
                 self.speak("Claude is switched off in my settings.")

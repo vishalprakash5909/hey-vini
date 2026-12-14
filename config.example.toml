@@ -55,3 +55,11 @@ enabled = true
 bin = "/opt/homebrew/bin/claude"
 max_steps = 6
 timeout_s = 75
+
+[lights]
+# WiZ bulbs (Philips/WiZ app, no bridge), controlled locally over UDP. `bin/heyvini lights-scan` lists them.
+# Give each bulb a room/name you will say aloud ("bedroom lights off"). Leave room empty until you know which is which.
+bulbs = [
+  { ip = "192.168.1.60", name = "bulb 1", room = "" },
+  { ip = "192.168.1.61", name = "bulb 2", room = "" },
+]

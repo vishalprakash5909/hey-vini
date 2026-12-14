@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to", "screen_task"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to", "screen_task", "lights"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -91,6 +91,48 @@ _N = r"(\d{1,3}|" + "|".join(k for k in _NUM if k != "hundred") + r")"
 
 def _n(tok):
     return int(tok) if tok.isdigit() else _NUM[tok]
+
+
+LIGHT_ROOMS = set()          # filled from config at startup (names/rooms of the bulbs): "bedroom lights off"
+
+
+def parse_lights(raw):
+    """"turn off the lights", "bedroom lights to 40 percent", "make the lights blue", "movie mode", "dim the lights"."""
+    from .lights import SCENES, COLORS, TEMPS
+    words = set(raw.split())
+    has_light = bool(words & {"light", "lights", "lamp", "lamps", "bulb", "bulbs"}) or bool(re.search(r"\blights? (on|off)\b", raw))
+    room = next((r for r in sorted(LIGHT_ROOMS, key=len, reverse=True) if re.search(rf"\b{re.escape(r)}\b", raw)), None)
+    if room and not has_light and not re.search(r"\b(on|off|dim|bright|brighter|dimmer|warm|cool|red|green|blue|yellow|orange|purple|pink|cyan|magenta|white|mode)\b", raw):
+        return None
+    scene = next((k for k in sorted(SCENES, key=len, reverse=True) if re.search(rf"\b{k}\b", raw)), None)
+    mode_words = bool(re.search(r"\b(mode|scene|lights?|lighting|ambience|vibe)\b", raw))
+    if scene and mode_words and (has_light or re.search(r"\bmode\b|\bscene\b", raw)) and not re.search(r"\b(play|open|watch)\b", raw):
+        return {"action": "lights", "op": "scene", "value": scene, **({"room": room} if room else {})}
+    if not (has_light or room):
+        return None
+    r = {"room": room} if room else {}
+    if re.search(r"\b(off|out)\b", raw) and not re.search(r"\bturn (it )?on\b", raw):
+        return {"action": "lights", "op": "power", "value": False, **r}
+    if re.search(r"\bon\b", raw) and not re.search(r"\b(percent|%)\b|\bto \d", raw):
+        return {"action": "lights", "op": "power", "value": True, **r}
+    m = re.search(r"\b(\d{1,3})\b ?(percent|per cent)?", raw)
+    if m and re.search(r"\b(to|at|set|percent|brightness)\b", raw):
+        return {"action": "lights", "op": "bright", "value": min(100, int(m.group(1))), **r}
+    if re.search(r"\b(half)\b", raw):
+        return {"action": "lights", "op": "bright", "value": 50, **r}
+    if re.search(r"\b(full|max|maximum|brightest)\b", raw):
+        return {"action": "lights", "op": "bright", "value": 100, **r}
+    if re.search(r"\b(dim|dimmer|lower|darker|reduce|decrease)\b", raw):
+        return {"action": "lights", "op": "bright_rel", "value": -25, **r}
+    if re.search(r"\b(bright|brighter|brighten|increase|raise|higher)\b", raw):
+        return {"action": "lights", "op": "bright_rel", "value": 25, **r}
+    for k in sorted(TEMPS, key=len, reverse=True):
+        if re.search(rf"\b{k}\b", raw):
+            return {"action": "lights", "op": "temp", "value": TEMPS[k], **r}
+    for c in COLORS:
+        if re.search(rf"\b{c}\b", raw):
+            return {"action": "lights", "op": "color", "value": c, **r}
+    return None
 
 
 def parse_series(raw):
@@ -178,6 +220,9 @@ def parse_rules(text, apps):
     raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
     # on-screen navigation (normalize() drops "ok"/"okay", so look at the raw words first)
+    lights = parse_lights(raw)
+    if lights:
+        return lights
     seek = parse_media_seek(raw)
     if seek:
         return seek
@@ -311,6 +356,11 @@ def validate(intent, apps):
         t = clean_typed(str(intent.get("title", "")))
         prov = re.sub(r"[^a-z0-9]", "", str(intent.get("provider", "")).lower())[:20]
         return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {}), **({"provider": prov} if prov else {})} if t else None
+    if a == "lights":
+        op, val, room = intent.get("op"), intent.get("value"), str(intent.get("room") or "")[:30]
+        ok = (op == "power" and isinstance(val, bool)) or (op in ("bright", "bright_rel", "temp") and isinstance(val, int)) \
+            or (op == "color" and isinstance(val, str)) or (op == "scene" and isinstance(val, str))
+        return {"action": a, "op": op, "value": val, **({"room": room} if room else {})} if ok else None
     if a == "screen_task":
         g = clean_typed(str(intent.get("goal", "")))[:200]
         return {"action": a, "goal": g, **({"ask": True} if intent.get("ask") else {}), **({"fast": "next"} if intent.get("fast") == "next" else {})} if g else None
