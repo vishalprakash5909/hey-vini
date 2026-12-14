@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -39,11 +39,38 @@ def _vol_set(n):
     return {"action": "volume_set", "level": n} if n is not None and 0 <= n <= 100 else None
 
 
+_SAFE_TEXT = re.compile(r"[^A-Za-z0-9 .,@_+:/'?!#-]")
+
+
+def clean_typed(text):
+    """Only plain characters go to `adb shell input text` (it re-parses its argument; other scripts do not type anyway)."""
+    t = _SAFE_TEXT.sub("", text).strip()
+    t = re.sub(r"\s+", " ", t)
+    return t[:120]
+
+
+def parse_typing(text):
+    m = re.match(r"^\s*(?:please\s+)?(?:type|write|enter text|enter|input|spell)\s+(?:in\s+|the text\s+)?(.+?)\s*$", text, re.I)
+    if m:
+        q = clean_typed(m.group(1).rstrip(".!? "))
+        if q and q.lower() not in ("ok", "okay", "select"):
+            return {"action": "type", "text": q}
+    return None
+
+
 def parse_rules(text, apps):
+    typed = parse_typing(text)
+    if typed:
+        return typed
     raw = re.sub(r"[^a-z0-9 ]", " ", text.lower())
     raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
     # on-screen navigation (normalize() drops "ok"/"okay", so look at the raw words first)
+    if re.fullmatch(r"(?:press |hit )?(?:backspace|delete|delete that|erase|clear)(?: (\w+))?(?: letters?| characters?)?", raw):
+        n = _number(raw) or 1
+        return {"action": "backspace", "steps": max(1, min(40, n))}
+    if re.fullmatch(r"(?:press |hit )?(?:enter|submit|search it|go|done|send it)", raw):
+        return {"action": "enter"}
     if re.fullmatch(r"(?:press |hit |click )?(?:ok|okay|select|enter|click|choose this|choose it|this one|resume|continue watching|resume watching)(?: button)?", raw):
         return {"action": "select"}
     m = re.fullmatch(r"(?:move |go |scroll |swipe )?(up|down|left|right)(?: (\w+))?(?: times?)?", raw)
@@ -109,6 +136,9 @@ def parse_rules(text, apps):
     pat = r"\b(" + "|".join(re.escape(k) for k in sorted(alias, key=len, reverse=True)) + r")\b"
     name = re.sub(pat, lambda m_: alias[m_.group(1)], name)
     words = [w for w in name.split() if w not in ("app", "the", "homepage", "home", "page", "screen", "channel", "website", "please", "on", "tv")]
+    full = " ".join(words)
+    if full in apps and (m or len(words) <= 2):
+        return {"action": "open_app", "app": full}
     if len(words) == 1 and words[0] in apps:
         return {"action": "open_app", "app": words[0]}
     if m and any(w in apps for w in words) and len(words) <= 3:
@@ -125,6 +155,11 @@ def validate(intent, apps):
     if a == "search":
         q = str(intent.get("query", "")).strip()[:120]
         return {"action": "search", "app": "youtube", "query": q} if q else None
+    if a == "type":
+        t = clean_typed(str(intent.get("text", "")))
+        return {"action": "type", "text": t} if t else None
+    if a == "backspace":
+        return {"action": a, "steps": max(1, min(40, int(intent.get("steps", 1) or 1)))}
     if a == "dpad":
         if intent.get("dir") not in ("up", "down", "left", "right"):
             return None

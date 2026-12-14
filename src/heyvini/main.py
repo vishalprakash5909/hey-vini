@@ -9,7 +9,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import audio, config, intent as intents, stt, wake
+from . import appsync, audio, config, intent as intents, stt, wake
 from .speak import say
 from .tv import TV
 
@@ -25,11 +25,20 @@ class Vini:
     def __init__(self, cfg, dry_run=False, transcribe=None, speak=None):
         self.cfg, self.dry = cfg, dry_run
         self.tv = TV(cfg["tv"], dry_run=dry_run, log=log)
-        self.apps = cfg["tv"]["apps"]
+        self.apps = self.tv.apps            # one shared dict: the sync thread adds apps found on the TV
         self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
         self.speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
         self.recent = deque(maxlen=64)
         self.last_action, self.last_time = None, 0.0
+
+    def sync_apps(self):
+        """Learn the TV's installed apps. Hand-written names in config.toml always win."""
+        found = appsync.sync(self.tv, config.APP_DIR / "state" / "tv-apps.json", log)
+        if found:
+            hand = dict(self.cfg["tv"]["apps"])
+            for k, v in found.items():
+                self.apps.setdefault(k, v)
+            self.apps.update(hand)
 
     def rate_ok(self):
         now, lim = time.time(), int(self.cfg["reply"].get("max_commands_per_minute", 10))
@@ -156,6 +165,15 @@ def run(cfg, dry_run=False):
     seg = audio.Segmenter(a["sample_rate"], a["energy_threshold"], a["silence_ms"], a["max_segment_s"])
     tr, srv = make_transcriber(cfg)
     vini = Vini(cfg, dry_run, transcribe=tr)
+
+    def sync_loop():
+        while True:
+            try:
+                vini.sync_apps()
+            except Exception as e:
+                log(f"app sync error {type(e).__name__}")
+            time.sleep(600)
+    threading.Thread(target=sync_loop, daemon=True).start()
     import atexit; atexit.register(srv.stop)
     stream, q = audio.stream_blocks(dev, a["sample_rate"])
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")

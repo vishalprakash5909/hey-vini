@@ -172,3 +172,10 @@ def test_leanback_only_app_falls_back():
     t = TV(cfg, runner=f, sleeper=lambda s: None, log=lambda m: None)
     assert t.execute({"action": "open_app", "app": "prime"}) == "Opening prime."
     assert any("LEANBACK_LAUNCHER" in " ".join(c) for c in f.calls)
+
+
+def test_typing_is_one_quoted_argument():
+    f = Fake(); t = tv(f)
+    t.execute({"action": "type", "text": "Arijit Singh songs"})
+    cmd = [c for c in f.calls if "text" in c][0]
+    assert cmd[-1] == "'Arijit%sSingh%ssongs'"

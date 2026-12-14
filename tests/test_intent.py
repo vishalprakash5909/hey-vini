@@ -89,3 +89,24 @@ def test_llm_fallback_validated():
 def test_misheard_volume_number_refused():
     assert I.parse_rules("set volume 215", APPS) is None
     assert I.parse_rules("set volume to 15", APPS) == {"action": "volume_set", "level": 15}
+
+
+@pytest.mark.parametrize("text,want", [
+    ("type Arijit Singh songs", {"action": "type", "text": "Arijit Singh songs"}),
+    ("write hello world.", {"action": "type", "text": "hello world"}),
+    ("type in cricket highlights", {"action": "type", "text": "cricket highlights"}),
+    ("type my$(rm -rf /)name; `id`", {"action": "type", "text": "myrm -rf /name id"}),
+    ("delete", {"action": "backspace", "steps": 1}),
+    ("backspace 5", {"action": "backspace", "steps": 5}),
+    ("press enter", {"action": "enter"}),
+    ("submit", {"action": "enter"}),
+])
+def test_typing(text, want):
+    assert I.parse_rules(text, APPS) == want
+
+
+def test_multiword_app_names_from_sync():
+    apps = {**APPS, "youtube music": "ym", "play store": "ps", "live tv": "tv"}
+    assert I.parse_rules("open YouTube Music", apps) == {"action": "open_app", "app": "youtube music"}
+    assert I.parse_rules("open the play store", apps) == {"action": "open_app", "app": "play store"}
+    assert I.parse_rules("open YouTube", apps) == {"action": "open_app", "app": "youtube"}

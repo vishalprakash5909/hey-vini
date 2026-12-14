@@ -8,7 +8,7 @@ import urllib.parse
 
 KEY = {"power_on": 224, "power_off": 223, "volume_up": 24, "volume_down": 25, "mute": 164, "play_pause": 85,
        "pause": 127, "play": 126, "home": 3, "back": 4,
-       "select": 23, "up": 19, "down": 20, "left": 21, "right": 22}
+       "select": 23, "enter": 66, "backspace": 67, "up": 19, "down": 20, "left": 21, "right": 22}
 
 
 def default_runner(argv, timeout=10):
@@ -27,7 +27,7 @@ class TV:
     def __init__(self, cfg, runner=default_runner, adb="adb", sleeper=time.sleep, dry_run=False, log=print):
         self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
         self.serial = f"{self.host}:{self.port}"
-        self.mac, self.apps = cfg.get("mac"), cfg.get("apps", {})
+        self.mac, self.apps = cfg.get("mac"), dict(cfg.get("apps", {}))
         # Config volumes are the numbers on the TV's own volume bar ("screen units"); Android reports ~3x that.
         pass  # wake now MUTES the TV (duck_volume is no longer used)
         self.max_volume = int(cfg.get("max_volume", 20))      # screen units: voice can never set the TV louder than this
@@ -245,6 +245,17 @@ class TV:
             if (a == "mute") != bool(muted):
                 self.key("mute")
             return "Muted." if a == "mute" else "Unmuted."
+        if a == "type":
+            # `adb shell input text` re-parses its argument on the TV: spaces become %s, the whole thing is one
+            # single-quoted word, and clean_typed() already removed every character that could end the quote.
+            t = intent["text"].replace("%", "").replace("'", "").replace(" ", "%s")
+            ok = self._adb("shell", "input", "text", f"'{t}'")[0] == 0
+            return f"Typed {intent['text']}." if ok else "Typing didn't work."
+        if a == "backspace":
+            self.press("backspace", intent.get("steps", 1))
+            return "Deleted."
+        if a == "enter":
+            return "Enter." if self.key("enter") else "That didn't work."
         if a == "select":
             return "Selecting." if self.key("select") else "That didn't work."
         if a == "dpad":
