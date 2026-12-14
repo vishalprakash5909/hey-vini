@@ -25,8 +25,14 @@ Answer with ONLY one JSON object, no other text:
 {{"say": "<short sentence for the user, max 12 words>", "do": <one of>
   {{"type":"tap","x":<pixel x>,"y":<pixel y>}}   (screen is {w}x{h} pixels)
   {{"type":"key","key":"up|down|left|right|select|back|home|play|pause"}}
+  {{"type":"type_query"}}  (types the search words "{query}" into the search box that has focus; press select on the box first,
+                            and only use this when a search box is open and focused)
   {{"type":"done"}}      (goal reached, or the question is answered in "say")
   {{"type":"cannot"}}    (impossible or not available on this screen)}}"""
+
+
+class Unavailable(Exception):
+    """Claude could not be asked at all (logged out, offline, timeout): the caller should use another way."""
 
 
 def png_size(path):
@@ -75,6 +81,8 @@ def parse_step(out, w, h):
         return {"say": say, "do": {"type": "tap", "x": x, "y": y}}
     if t == "key" and do.get("key") in KEYS:
         return {"say": say, "do": {"type": "key", "key": do["key"]}}
+    if t == "type_query":
+        return {"say": say, "do": {"type": "type_query"}}
     if t in ("done", "cannot"):
         return {"say": say, "do": {"type": t}}
     return None
@@ -94,13 +102,13 @@ class Screen:
         png.write_bytes(data)
         return png
 
-    def ask(self, goal, history, w, h):
+    def ask(self, goal, history, w, h, query=""):
         cmd = [self.cfg.get("bin", "claude"), "-p", "--output-format", "json", "--strict-mcp-config",
                "--mcp-config", '{"mcpServers":{}}', "--allowedTools", "Read", "--permission-mode", "default"]
         if self.cfg.get("model"):
             cmd += ["--model", self.cfg["model"]]
         hist = ("Steps already taken: " + "; ".join(history)) if history else ""
-        prompt = PROMPT.format(goal=goal, history=hist, w=w, h=h)    # via stdin: --allowedTools would swallow a prompt argument
+        prompt = PROMPT.format(goal=goal, history=hist, w=w, h=h, query=query)    # via stdin: --allowedTools would swallow a prompt argument
         code, out = self.runner(cmd, str(self.folder), int(self.cfg.get("timeout_s", 75)), prompt)
         self.last_error = ""
         if code != 0:
@@ -108,11 +116,11 @@ class Screen:
             return None
         return parse_step(out, w, h)
 
-    def run(self, goal, sleep, cancelled=lambda: False):
+    def run(self, goal, sleep, cancelled=lambda: False, query="", strict=False):
         """Returns what to say to the user."""
-        goal = clean_goal(goal)
+        goal, query = clean_goal(goal), clean_goal(query)
         history, said = [], ""
-        for _ in range(int(self.cfg.get("max_steps", 6))):
+        for i in range(int(self.cfg.get("max_steps", 6))):
             if cancelled():
                 return "Cancelled."
             png = self.shot()
@@ -120,9 +128,11 @@ class Screen:
                 return "I couldn't take a picture of the screen."
             w, h = png_size(png)
             try:
-                step = self.ask(goal, history, w, h)
+                step = self.ask(goal, history, w, h, query)
             except (subprocess.TimeoutExpired, OSError):
                 step = None
+            if step is None and strict and i == 0:
+                raise Unavailable(getattr(self, "last_error", "") or "other")
             if step is None and getattr(self, "last_error", "") == "login":
                 return "Claude needs you to log in again on the Mac. Run claude, then slash login."
             if step is None:
@@ -136,6 +146,13 @@ class Screen:
             if do["type"] == "tap":
                 self.tv.tap(do["x"], do["y"])
                 history.append(f"tapped ({do['x']},{do['y']})")
+            elif do["type"] == "type_query":
+                if not query:
+                    history.append("typing is not allowed here")
+                else:
+                    self.tv.type_text(query)             # only the words Vi asked for, never anything Claude wrote
+                    self.tv.key("enter")
+                    history.append("typed the search words and pressed enter")
             else:
                 self.tv.key(do["key"])
                 history.append("pressed " + do["key"])

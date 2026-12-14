@@ -25,6 +25,10 @@ def wol_packet(mac):
     return b"\xff" * 6 + b * 16
 
 
+def clean_typed_text(text):
+    return re.sub(r"[^A-Za-z0-9 .,@_+:/'?!#-]", "", str(text))[:120]
+
+
 class Cancelled(Exception):
     pass
 
@@ -276,6 +280,10 @@ class TV:
                 return True
         return False
 
+    def type_text(self, text):
+        t = clean_typed_text(text).replace("%", "").replace("'", "").replace(" ", "%s")
+        return self._adb("shell", "input", "text", f"'{t}'")[0] == 0
+
     def tap(self, x, y):
         return self._adb("shell", "input", "tap", str(int(x)), str(int(y)))[0] == 0
 
@@ -312,6 +320,7 @@ class TV:
         return free, paid
 
     pending = None
+    agent = None            # set by main: agent(goal, query) -> reply, or None when Claude is unavailable
 
     def _after_play(self, said, restart):
         if not restart:
@@ -347,6 +356,15 @@ class TV:
         """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now.
         restart=True: once it is playing, jump back to the start (otherwise it resumes where you stopped)."""
         self.pending = None
+        if provider and provider not in self.IN_APP and self.agent is not None:   # Claude looks at the app's screen (Vi's ask)
+            pkg = next((p for k, p in self.apps.items() if provider in re.sub(r"[^a-z0-9]", "", k.lower())), None)
+            if pkg and self.launch(pkg):
+                self._nap(3.5)
+                goal = (f"The {provider} app is open on the TV. Find its search, search for the title, open the best matching "
+                        f"result and start playing it. Stop (done) when it is playing or when it only needs a profile choice.")
+                done = self.agent(goal, title)
+                if done:
+                    return self._after_play(done, restart) if restart else done
         if provider and provider in self.IN_APP:         # an app whose own search I can read: use it, not Gemini (Vi's ask)
             done = self.in_app_play(provider, title, restart)
             if done:

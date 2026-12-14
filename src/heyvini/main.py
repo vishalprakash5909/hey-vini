@@ -10,7 +10,7 @@ from collections import deque
 from pathlib import Path
 
 from . import appsync, audio, config, intent as intents, logtrim, stt, wake
-from .screen import Screen
+from .screen import Screen, Unavailable
 from .speak import say
 from .tv import TV
 
@@ -39,6 +39,7 @@ class Vini:
         self.background = not dry_run          # slow actions (play <title>) run in a thread so "cancel" can interrupt
         self.bg = None
         self.screen = None
+        self.tv.agent = self.agent
         self.last_action, self.last_time = None, 0.0
 
     def sync_apps(self):
@@ -143,9 +144,26 @@ class Vini:
         self.bg = threading.Thread(target=work, daemon=True)
         self.bg.start()
 
-    def run_screen(self, it):
+    def get_screen(self):
         if self.screen is None:
             self.screen = Screen(self.tv, config.APP_DIR / "state" / "screen", self.cfg.get("claude", {}), log=log)
+        return self.screen
+
+    def agent(self, goal, query):
+        """TV.play_title hands the open app to Claude: it looks at the screen, finds the search, and plays the title."""
+        if not self.cfg.get("claude", {}).get("enabled", True):
+            return None
+        try:
+            said = self.get_screen().run(goal, self.tv._nap, cancelled=self.tv.cancel.is_set, query=query, strict=True)
+        except Unavailable:
+            log("claude unavailable, using Google TV search")
+            return None
+        finally:
+            (config.APP_DIR / "state" / "screen" / "screen.png").unlink(missing_ok=True)
+        return said
+
+    def run_screen(self, it):
+        self.get_screen()
         self.tv.cancel.clear()
         try:
             return self.screen.run(it["goal"], self.tv._nap, cancelled=self.tv.cancel.is_set)

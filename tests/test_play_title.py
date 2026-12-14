@@ -163,3 +163,19 @@ def test_crunchyroll_uses_its_own_search_not_gemini():
 def test_unreadable_app_falls_back_to_google_tv_search():
     t, f = tv(["Prime Video, Watch now"])
     assert t.execute({"action": "play_title", "title": "dune", "provider": "prime"}) == "Playing dune on Prime Video."
+
+
+def test_other_apps_are_driven_by_claude_looking_at_the_screen():
+    t, f = tv(["Netflix, Watch now"])
+    t.apps = {"netflix": "com.netflix.ninja"}
+    seen = []
+    t.agent = lambda goal, query: seen.append((goal, query)) or "Playing dune."
+    assert t.execute({"action": "play_title", "title": "dune", "provider": "netflix"}) == "Playing dune."
+    assert seen and seen[0][1] == "dune" and "netflix" in seen[0][0] and "com.netflix.ninja" in " ".join(" ".join(c) for c in f.calls)
+
+
+def test_when_claude_is_unavailable_it_falls_back_to_google_tv_search():
+    t, f = tv(["Netflix, Watch now"])
+    t.apps = {"netflix": "com.netflix.ninja"}
+    t.agent = lambda goal, query: None
+    assert t.execute({"action": "play_title", "title": "dune", "provider": "netflix"}) == "Playing dune on Netflix."

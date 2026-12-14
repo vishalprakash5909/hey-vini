@@ -110,3 +110,28 @@ def test_play_title_not_hijacked():
 def test_expired_login_is_reported_clearly(tmp_path):
     sc = S.Screen(FakeTV(), tmp_path, {}, runner=lambda *a, **k: (1, json.dumps({"is_error": True, "result": "Failed to authenticate: OAuth session expired"})), log=lambda m: None)
     assert "log in again" in sc.run("goal", lambda s: None)
+
+
+def test_type_query_types_only_vis_words_and_presses_enter(tmp_path):
+    sc = make(tmp_path,
+              {"say": "Typing.", "do": {"type": "type_query"}},
+              {"say": "Done.", "do": {"type": "done"}})
+    typed = []
+    sc.tv.type_text = typed.append
+    sc.run("search", lambda s: None, query="solo leveling; rm -rf /")
+    assert typed == ["solo leveling  rm -rf"]          # ; and / were stripped
+    assert "enter" in sc.tv.keys
+
+
+def test_type_query_without_query_types_nothing(tmp_path):
+    sc = make(tmp_path, {"say": "x", "do": {"type": "type_query"}}, {"say": "k", "do": {"type": "done"}})
+    typed = []
+    sc.tv.type_text = typed.append
+    sc.run("goal", lambda s: None)
+    assert typed == []
+
+
+def test_strict_raises_when_claude_cannot_be_asked(tmp_path):
+    sc = S.Screen(FakeTV(), tmp_path, {}, runner=lambda *a, **k: (1, "OAuth expired"), log=lambda m: None)
+    with pytest.raises(S.Unavailable):
+        sc.run("goal", lambda s: None, strict=True)
