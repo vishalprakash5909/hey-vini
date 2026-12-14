@@ -95,3 +95,19 @@ def test_other_commands_still_need_wake_word():
     for t in ("volume up", "turn off the tv", "pause", "open netflix"):
         v, spoken, f = make([t])
         assert not v.on_segment("seg", lambda t: None) and spoken == [], t
+
+
+def test_ok_and_play_without_wake_only_while_paused():
+    for state, want in (("PAUSED", True), ("PLAYING", False)):
+        v, spoken, f = make(["play"])
+        v.tv.playback = lambda s=state: (s, 100.0, 1.0)
+        assert bool(v.on_segment("seg", lambda t: None)) is want, state
+    v, spoken, f = make(["okay"])
+    v.tv.playback = lambda: ("PAUSED", 5.0, 1.0)
+    assert v.on_segment("seg", lambda t: None)
+    v, spoken, f = make(["click on it"])
+    v.tv.playback = lambda: ("PAUSED", 5.0, 1.0)
+    assert v.on_segment("seg", lambda t: None)
+    v, spoken, f = make(["turn off the tv"])
+    v.tv.playback = lambda: ("PAUSED", 5.0, 1.0)
+    assert not v.on_segment("seg", lambda t: None)

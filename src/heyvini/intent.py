@@ -151,7 +151,7 @@ def parse_rules(text, apps):
         return {"action": "backspace", "steps": max(1, min(40, n))}
     if re.fullmatch(r"(?:press |hit )?(?:enter|submit|search it|go|done|send it)", raw):
         return {"action": "enter"}
-    if re.fullmatch(r"(?:press |hit |click )?(?:ok|okay|select|enter|click|choose this|choose it|this one|resume|continue watching|resume watching)(?: button)?", raw):
+    if re.fullmatch(r"(?:press |hit |click )?(?:ok|okay|select|enter|click|choose this|choose it|this one|resume|continue watching|resume watching)(?: it| this| that| here| on it| on this| button)?", raw):
         return {"action": "select"}
     m = re.fullmatch(r"(?:move |go |scroll |swipe )?(up|down|left|right)(?: (\w+))?(?: times?)?", raw)
     if m:

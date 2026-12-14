@@ -114,6 +114,11 @@ class Vini:
             # Playback commands that TV dialogue almost never contains work without "Hey Vini" (Vi, 2026-12-15).
             allowed = set(self.cfg["wake"].get("ambient_actions", ["restart", "seek", "seek_to"]))
             it = intents.parse_rules(heard, self.apps) if heard.strip() else None
+            if it and it.get("action") in set(self.cfg["wake"].get("ambient_when_paused", ["select", "play"])) \
+                    and it.get("action") not in allowed:
+                pb = self.tv.playback()                  # only while something is paused: that is when you say "play"/"ok"
+                if pb is not None and pb[0] == "PAUSED":
+                    allowed = allowed | {it["action"]}
             if not it or it.get("action") not in allowed:
                 return False
             ambient, rest = True, heard
