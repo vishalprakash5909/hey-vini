@@ -95,15 +95,17 @@ def parse_media_seek(raw):
     d = parse_duration(raw)
     if d is None:
         return None
-    # absolute time: "go to 30 min", "go at 30 min", "forward to 30 min", "play from 30 min", "start at minute 30", "at 30 minutes"
-    if re.search(rf"\b{_ABS}\b.*\b(to|at|from|till|until|on)\b", raw) or re.match(r"(?:at|from|to)\b", raw):
-        return {"action": "seek_to", "seconds": d}
-    if re.search(r"\b(minute|min|second|sec|hour)\s+(?:mark\s+)?\d+\b", raw) and not re.search(rf"\b{_REL_FWD}|{_REL_BACK}\b", raw):
+    # Vi's rule: "forward/back ..." always move FROM THE CURRENT POINT, "go to / play from ..." is an ABSOLUTE time.
+    absolute = (r"\b(go to|go at|jump to|jump at|seek|play from|play at|start from|start at|take me to|resume from|continue from|"
+                r"move to|skip to|go back to|wind to|begin at|begin from|watch from)\b")
+    if re.search(absolute, raw) or re.match(r"(?:at|from|to)\b", raw):
         return {"action": "seek_to", "seconds": d}
     if re.search(rf"\b{_REL_BACK}\b", raw) and not re.search(r"\b(forward|ahead)\b", raw):
         return {"action": "seek", "seconds": -d}
     if re.search(rf"\b{_REL_FWD}\b", raw):
         return {"action": "seek", "seconds": d}
+    if re.search(r"\b(minute|min|second|sec|hour)\s+(?:mark\s+)?\d+\b", raw):
+        return {"action": "seek_to", "seconds": d}
     return None
 
 

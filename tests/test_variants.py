@@ -3,15 +3,14 @@ from heyvini import intent as I
 
 APPS = {"youtube": "x", "netflix": "y", "hotstar": "h"}
 
-SEEK_TO = ["go to 30 min", "go at 30 min", "forward to 30 min", "forward to 30 minutes", "play from 30 min", "play from 30 minutes",
+SEEK_TO = ["go to 30 min", "go at 30 min", "play from 30 min", "play from 30 minutes",
            "start from 30 minutes", "start at 30 minutes", "jump to 30 minutes", "skip to 30 minutes", "seek to 30 minutes",
-           "move to 30 minutes", "take me to 30 minutes", "go to minute 30", "jump to the 30 minute mark", "fast forward to 30 minutes",
-           "resume from 30 minutes", "continue from 30 minutes", "rewind to 30 minutes", "go back to 30 minutes", "at 30 minutes",
-           "from 30 minutes", "go to thirty minutes", "wind to 30 minutes", "advance to 30 minutes", "play at 30 minutes"]
-FWD = ["forward 30 min", "forward 30 minutes", "skip 30 minutes", "skip forward 30 minutes", "fast forward 30 minutes",
+           "move to 30 minutes", "take me to 30 minutes", "go to minute 30", "jump to the 30 minute mark", "resume from 30 minutes", "continue from 30 minutes", "go back to 30 minutes", "at 30 minutes",
+           "from 30 minutes", "go to thirty minutes", "wind to 30 minutes", "play at 30 minutes"]
+FWD = ["forward to 30 min", "forward to 30 minutes", "fast forward to 30 minutes", "advance to 30 minutes", "forward 30 min", "forward 30 minutes", "skip 30 minutes", "skip forward 30 minutes", "fast forward 30 minutes",
        "go forward 30 minutes", "move forward 30 minutes", "jump forward 30 minutes", "skip ahead 30 minutes", "go ahead 30 minutes",
        "advance 30 minutes", "forward by 30 minutes", "ahead 30 minutes"]
-BACK = ["back 30 min", "rewind 30 minutes", "go back 30 minutes", "skip back 30 minutes", "move back 30 minutes", "backward 30 minutes",
+BACK = ["rewind to 30 minutes", "back 30 min", "rewind 30 minutes", "go back 30 minutes", "skip back 30 minutes", "move back 30 minutes", "backward 30 minutes",
         "jump back 30 minutes", "reverse 30 minutes", "rewind by 30 minutes", "go backward 30 minutes"]
 
 
