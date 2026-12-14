@@ -140,3 +140,26 @@ def test_provider_not_offering_it_says_so_and_asks():
     assert "isn't free on prime" in q and "JioHotstar" in q and t.pending
     t, f = tv([])
     assert "couldn't find dune on prime" in t.execute({"action": "play_title", "title": "dune", "provider": "prime"})
+
+
+def test_crunchyroll_uses_its_own_search_not_gemini():
+    t, f = tv([])
+    calls = []
+    screens = iter([
+        [{"text": "", "desc": "Item 2 of 7.\nSearch. Button.", "cls": "android.view.View", "box": (0, 282, 160, 386)}],      # home
+        [{"text": "", "desc": "", "cls": "android.widget.EditText", "box": (438, 64, 1546, 160)}],                           # search page
+        [{"text": "", "desc": "Solo Leveling, .\n, item 1 of 10.", "cls": "android.view.View", "box": (160, 464, 496, 800)}],  # results
+        [{"text": "CONTINUE: ", "desc": "", "cls": "android.widget.TextView", "box": (171, 785, 354, 824)}],                   # series page
+    ])
+    t.ui_nodes = lambda: next(screens)
+    t.apps = {"crunchyroll": "com.crunchyroll.crunchyroid"}
+    out = t.execute({"action": "play_title", "title": "solo leveling", "provider": "crunchyroll"})
+    assert out == "Playing solo leveling on Crunchyroll."
+    flat = " ".join(" ".join(c) for c in f.calls)
+    assert "Gemini" not in flat and "com.crunchyroll.crunchyroid" in flat and "'solo%sleveling'" in flat
+    assert len(taps(f)) == 4                       # Search button, search box, first result, Continue
+
+
+def test_unreadable_app_falls_back_to_google_tv_search():
+    t, f = tv(["Prime Video, Watch now"])
+    assert t.execute({"action": "play_title", "title": "dune", "provider": "prime"}) == "Playing dune on Prime Video."

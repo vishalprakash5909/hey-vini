@@ -265,9 +265,16 @@ class TV:
         for n in root.iter("node"):
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
             if m:
-                nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", ""),
+                nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", ""), "click": n.get("clickable") == "true", "focusable": n.get("focusable") == "true",
                               "box": tuple(int(g) for g in m.groups())})
         return nodes
+
+    def launch(self, pkg):
+        for cat in ("LAUNCHER", "LEANBACK_LAUNCHER"):           # Prime Video and Crunchyroll TV apps only have the leanback one
+            code, out = self._adb("shell", "monkey", "-p", pkg, "-c", f"android.intent.category.{cat}", "1")
+            if code == 0 and "No activities found" not in out:
+                return True
+        return False
 
     def tap(self, x, y):
         return self._adb("shell", "input", "tap", str(int(x)), str(int(y)))[0] == 0
@@ -340,6 +347,10 @@ class TV:
         """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now.
         restart=True: once it is playing, jump back to the start (otherwise it resumes where you stopped)."""
         self.pending = None
+        if provider and provider in self.IN_APP:         # an app whose own search I can read: use it, not Gemini (Vi's ask)
+            done = self.in_app_play(provider, title, restart)
+            if done:
+                return done
         self.key("home")
         self._nap(1.8)
         nodes = self.ui_nodes()
@@ -389,6 +400,65 @@ class TV:
             return self._after_play(f"Playing {title} on {names[0]}.", restart)
         self.pending = {"time": __import__("time").time(), "options": free, "title": title, "restart": restart}
         return f"{title} is on {', '.join(names[:-1])} and {names[-1]}. Which one?"
+
+    # -- searching INSIDE an app whose screens the TV can read (Vi: "it used gemini again": use the app you named) ----------
+    # Verified live: Crunchyroll. Netflix, Prime Video and YouTube hide their screens, so they keep using Google TV's search.
+    def _find(self, nodes, pattern, cls=None):
+        rx = re.compile(pattern, re.I)
+        return next((n for n in nodes if rx.search(n["text"] or n["desc"]) and (cls is None or n["cls"].endswith(cls))), None)
+
+    def button_for(self, label_node, nodes):
+        """The smallest clickable/focusable node around a text label (the real button), else the label itself."""
+        lx, ly = (label_node["box"][0] + label_node["box"][2]) // 2, (label_node["box"][1] + label_node["box"][3]) // 2
+        around = [n for n in nodes if (n.get("click") or n.get("focusable")) and n["box"][0] <= lx <= n["box"][2] and n["box"][1] <= ly <= n["box"][3]]
+        return min(around, key=lambda n: (n["box"][2] - n["box"][0]) * (n["box"][3] - n["box"][1]))["box"] if around else label_node["box"]
+
+    def in_app_play(self, provider, title, restart):
+        """Returns a spoken reply, or None when the app can't be driven this way (then Google TV's search is used)."""
+        pkg = next((p for k, p in self.apps.items() if provider in re.sub(r"[^a-z0-9]", "", k.lower())), None)
+        if not pkg or provider not in self.IN_APP:
+            return None
+        if not self.launch(pkg):
+            return None
+        self._nap(3.5)
+        nodes = self.ui_nodes()
+        if not nodes:
+            return None                                     # screen not readable: caller falls back
+        btn = self._find(nodes, r"Search\. Button|^Search$")
+        if not btn:
+            self.key("back"); self._nap(1.2)
+            nodes = self.ui_nodes()
+            btn = self._find(nodes, r"Search\. Button|^Search$")
+        if not btn:
+            return None
+        self.tap_box(btn["box"]); self._nap(2.0)
+        field = next((n for n in self.ui_nodes() if n["cls"].endswith("EditText")), None)
+        if field is None:
+            return None
+        self.tap_box(field["box"]); self._nap(0.8)
+        t = title.replace("%", "").replace("'", "").replace(" ", "%s")
+        self._adb("shell", "input", "text", f"'{t}'")
+        self._nap(0.8)
+        self.key("enter")
+        hit = None
+        for _ in range(5):
+            self._nap(1.5)
+            hit = self._find(self.ui_nodes(), r"item 1 of \d+")
+            if hit:
+                break
+        if not hit:
+            return f"I searched {provider} for {title} but found nothing."
+        self._nap(0)
+        self.tap_box(hit["box"]); self._nap(3.0)
+        nodes = self.ui_nodes()
+        go = self._find(nodes, r"^(CONTINUE|START WATCHING|WATCH NOW|PLAY|RESUME|WATCH)\b")
+        if go is None:
+            return f"I opened {title} in {provider}. Say select to start it."
+        self._nap(0)
+        self.tap_box(self.button_for(go, nodes))
+        return self._after_play(f"Playing {title} on {provider.capitalize()}.", restart)
+
+    IN_APP = {"crunchyroll"}
 
     def pick_provider(self, text):
         """Answer to 'Which one?': provider name or 'first/second one'. Returns a reply or None if it isn't an answer."""
@@ -445,12 +515,7 @@ class TV:
             return "Turning the TV off." if self.key("power_off") else "That didn't work."
         if a == "open_app":
             pkg = self.apps[intent["app"]]
-            ok = False
-            for cat in ("LAUNCHER", "LEANBACK_LAUNCHER"):       # Prime Video and Crunchyroll TV apps only have the leanback one
-                code, out = self._adb("shell", "monkey", "-p", pkg, "-c", f"android.intent.category.{cat}", "1")
-                ok = code == 0 and "No activities found" not in out
-                if ok:
-                    break
+            ok = self.launch(pkg)
             if not ok:
                 return f"I couldn't open {intent['app']}."
             return f"Opening {intent['app']}." if self._opened(pkg) else f"I sent the command, but {intent['app']} doesn't look open."
