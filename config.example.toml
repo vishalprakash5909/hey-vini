@@ -43,3 +43,6 @@ log_transcripts = false  # true writes what Vini heard to the local log (tuning 
 wake = "Tink"        # Vini is listening
 ack = "Pop"          # quiet confirmation
 end = "Submarine"    # follow-up window closed
+
+[log]
+retention_days = 7     # the agent log keeps this many days (trimmed at start and every 6 h)

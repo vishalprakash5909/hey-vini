@@ -9,7 +9,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import appsync, audio, config, intent as intents, stt, wake
+from . import appsync, audio, config, intent as intents, logtrim, stt, wake
 from .speak import say
 from .tv import TV
 
@@ -185,6 +185,19 @@ def run(cfg, dry_run=False):
                 log(f"app sync error {type(e).__name__}")
             time.sleep(600)
     threading.Thread(target=sync_loop, daemon=True).start()
+
+    def trim_loop():
+        path = Path.home() / "Library" / "Logs" / "vol1" / "hey-vini.log"
+        days = int(cfg.get("log", {}).get("retention_days", 7))
+        while True:
+            try:
+                n = logtrim.trim(path, days)
+                if n:
+                    log(f"log trimmed: dropped {n} lines older than {days} days")
+            except Exception as e:
+                log(f"log trim error {type(e).__name__}")
+            time.sleep(6 * 3600)
+    threading.Thread(target=trim_loop, daemon=True).start()
     import atexit; atexit.register(srv.stop)
     stream, q = audio.stream_blocks(dev, a["sample_rate"])
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")
