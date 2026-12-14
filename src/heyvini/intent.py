@@ -236,8 +236,13 @@ def parse_rules(text, apps):
         return {"action": "enter"}
     if re.fullmatch(r"(?:press |hit |click )?(?:ok|okay|select|enter|click|choose this|choose it|this one|resume|continue watching|resume watching)(?: it| this| that| here| on it| on this| button)?", raw):
         return {"action": "select"}
+    rep = re.fullmatch(r"(?:move |go |scroll |swipe )?((?:up|down|left|right)(?: (?:up|down|left|right))+)", raw)
+    if rep:                                   # "right right right" = 3 steps, only when all words are the same direction
+        words = rep.group(1).split()
+        if len(set(words)) == 1 and len(words) <= 10:
+            return {"action": "dpad", "dir": words[0], "steps": len(words)}
     m = re.fullmatch(r"(?:move |go |scroll |swipe )?(up|down|left|right)(?: (\w+))?(?: times?)?", raw)
-    if m:
+    if m and m.group(2) not in ("up", "down", "left", "right"):
         n = _number(m.group(2) or "") or 1
         return {"action": "dpad", "dir": m.group(1), "steps": max(1, min(10, n))}
     var = parse_variants(raw)

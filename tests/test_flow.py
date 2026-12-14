@@ -55,11 +55,21 @@ def test_followup_after_two_step_wake():
     assert spoken == ["Selecting.", "Volume up."]
 
 
-def test_followup_ignores_bare_direction_words_from_tv_dialogue():
+def test_followup_ignores_bare_direction_words_only_while_a_video_plays():
     v, spoken, f = make(["hey vini volume up", "Right?", "Down.", "move right"])
+    v.tv.playback = lambda: ("PLAYING", 100.0, 1.0)
     segs = iter(["a", "b", "c", None])
     v.on_segment("seg", lambda t: next(segs))
-    assert spoken == ["Volume up.", "Right."]
+    assert spoken == ["Volume up.", "Right."]               # dialogue ignored while playing; "move right" still works
+
+
+def test_bare_directions_work_when_nothing_is_playing_or_paused():
+    for pb in (None, ("PAUSED", 5.0, 1.0)):
+        v, spoken, f = make(["hey vini volume up", "Right?", "Down."])
+        v.tv.playback = lambda pb=pb: pb
+        segs = iter(["a", "b", None])
+        v.on_segment("seg", lambda t: next(segs))
+        assert spoken == ["Volume up.", "Right.", "Down."], pb
 
 
 def test_bare_direction_accepted_while_navigating():
@@ -139,3 +149,17 @@ def test_own_voice_is_ignored():
     assert not v.on_segment("seg", lambda t: None) and not v.on_segment("seg", lambda t: None)
     v2, sp, f2 = make(["open netflix"])
     assert v2.on_segment("seg", lambda t: None) is False       # no wake word, not ambient: ignored for the usual reason
+
+
+def test_navigating_window_is_30s_and_repeats_are_steps():
+    from heyvini import intent as I
+    assert I.parse_rules("right right right", {}) == {"action": "dpad", "dir": "right", "steps": 3}
+    assert I.parse_rules("down down", {}) == {"action": "dpad", "dir": "down", "steps": 2}
+    assert I.parse_rules("right left", {}) is None                     # mixed words are not one command
+    v, spoken, f = make(["hey vini open netflix", "Right?"])
+    v.tv.playback = lambda: ("PLAYING", 1.0, 1.0)
+    v.last_action, v.last_time = "dpad", __import__("time").time() - 25
+    assert v.too_ambiguous({"action": "dpad"}, "right") is False
+    v.last_time = __import__("time").time() - 40
+    assert v.too_ambiguous({"action": "dpad"}, "right") is True
+    assert v.too_ambiguous({"action": "dpad"}, "right right right") is False

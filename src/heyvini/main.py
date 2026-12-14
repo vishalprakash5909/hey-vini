@@ -65,15 +65,24 @@ class Vini:
         return True
 
     def too_ambiguous(self, it, text):
-        """In follow-up mode there is no wake word, so a bare "right" or "down" (common in TV dialogue) is only a
-        command while Vi is navigating: within 12 s of open / select / a move / home / back / search. Otherwise a
-        direction needs an explicit verb or a count ("move right", "go down 3")."""
+        """In follow-up mode there is no wake word, so a bare "right" or "down" could be TV dialogue. Vi wants bare
+        directions to just work, so they are accepted when (a) a count or verb is said, (b) Vi was navigating within
+        the last 30 s (open / select / move / home / back / search), or (c) nothing is playing right now (paused or
+        a menu). Only while a video is actually playing, right after a non-navigation command, is a bare direction
+        ignored; "move right" always works."""
         if it.get("action") != "dpad":
             return False
         if re.search(r"\b(move|go|scroll|swipe)\b|\d|\b(two|three|four|five|six|seven|eight|nine|ten)\b", text.lower()):
             return False
-        navigating = self.last_action in NAV_ACTIONS and time.time() - self.last_time <= 12
-        return not navigating
+        if len(text.split()) > 1:                                  # "right right right": deliberate, not dialogue
+            return False
+        if self.last_action in NAV_ACTIONS and time.time() - self.last_time <= 30:
+            return False
+        try:
+            pb = self.tv.playback()
+        except Exception:
+            pb = None
+        return bool(pb and pb[0] == "PLAYING")
 
     def sound(self, kind):
         """Short system sounds are instant: wake = 'listening', ack = 'done', end = 'stopped listening'."""
