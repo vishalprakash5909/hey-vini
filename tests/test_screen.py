@@ -27,6 +27,9 @@ class FakeTV:
     def screenshot(self):
         return 0, png()
 
+    def ui_nodes(self):
+        return [{"text": "Settings", "desc": "", "cls": "View", "box": (1618, 76, 1666, 124)}]
+
     def key(self, k):
         self.keys.append(k)
 
