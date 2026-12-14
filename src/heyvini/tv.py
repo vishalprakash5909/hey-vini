@@ -192,7 +192,13 @@ class TV:
         if a == "volume_set":
             self.forget_saved_volume()
             lvl = min(intent["level"], self.max_volume)
-            return f"Volume {lvl}." if self.set_volume(lvl) else "That didn't work."
+            if not self.set_volume(lvl):
+                return "That didn't work."
+            self.sleep(0.5)
+            cur = self.get_volume()
+            if cur is None or cur == lvl:
+                return f"Volume {lvl}."
+            return f"Volume is {cur}, the closest I can get to {lvl}."      # the TV moves in steps of about 3
         if a in ("mute", "unmute"):
             self.forget_saved_volume()
             self.key("mute")
