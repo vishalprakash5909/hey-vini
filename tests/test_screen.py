@@ -138,3 +138,20 @@ def test_strict_raises_when_claude_cannot_be_asked(tmp_path):
     sc = S.Screen(FakeTV(), tmp_path, {}, runner=lambda *a, **k: (1, "OAuth expired"), log=lambda m: None)
     with pytest.raises(S.Unavailable):
         sc.run("goal", lambda s: None, strict=True)
+
+
+@pytest.mark.parametrize("text,needle", [
+    ("next episode", "NEXT"), ("play the next episode please", "NEXT"), ("previous episode", "PREVIOUS"), ("last episode", "PREVIOUS"),
+    ("season 2 episode 5", "season 2 episode 5"), ("play season two episode three", "season 2 episode 3"),
+    ("s2 e5", "season 2 episode 5"), ("episode 5", "episode 5"), ("skip to episode ten", "episode 10"),
+    ("go to season 3", "season 3"), ("watch season 1 episode 12", "season 1 episode 12"),
+])
+def test_series_navigation_goes_to_claude(text, needle):
+    it = I.parse_rules(text, {})
+    assert it["action"] == "screen_task" and needle in it["goal"], it
+
+
+@pytest.mark.parametrize("text", ["next", "season", "episode", "play doctor strange", "the next big thing", "open netflix"])
+def test_series_words_alone_do_nothing(text):
+    it = I.parse_rules(text, {"netflix": "x"})
+    assert it is None or it["action"] != "screen_task"

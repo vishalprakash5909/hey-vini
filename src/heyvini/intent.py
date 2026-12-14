@@ -86,6 +86,40 @@ _REL_FWD = r"(?:skip|forward|fast forward|go forward|move forward|jump forward|s
 _REL_BACK = r"(?:rewind|go back|skip back|move back|backward|backwards|back|jump back|skip backward|go backward|reverse|rewind by)"
 
 
+_N = r"(\d{1,3}|" + "|".join(k for k in _NUM if k != "hundred") + r")"
+
+
+def _n(tok):
+    return int(tok) if tok.isdigit() else _NUM[tok]
+
+
+def parse_series(raw):
+    """Series navigation (Vi: "how do I navigate what season and episode"): next/previous episode, episode N, season N."""
+    if re.fullmatch(r"(?:play |go to |watch |skip to |put on )?(?:the )?next (?:episode|ep|one)(?: please)?", raw):
+        return ("Go to the NEXT episode of the series that is playing: show the player controls (press select once if none are visible), "
+                "then press the Next Episode button. Stop when the next episode has started.")
+    if re.fullmatch(r"(?:play |go to |watch |go back to )?(?:the )?(?:previous|last|prior|earlier) (?:episode|ep)(?: please)?", raw):
+        return ("Go to the PREVIOUS episode of the series that is playing: open the series episode list from the player controls or the "
+                "series page, choose the episode just before the current one and play it.")
+    season = episode = None
+    m = re.search(rf"\bs(?:eason)? ?{_N}\b", raw)
+    if m:
+        season = _n(m.group(1))
+    m = re.search(rf"\be(?:pisode|p)? ?{_N}\b", raw)
+    if m:
+        episode = _n(m.group(1))
+    if season is None and episode is None:
+        return None
+    if not re.search(r"\b(season|episode|ep|s\d|e\d)", raw):
+        return None
+    if not re.match(r"(?:play|watch|go to|open|start|put on|skip to|jump to|switch to|take me to|show)?\s*(?:me )?(?:the )?(?:s ?\d+|e ?\d+|season|episode|ep)\b", raw):
+        return None
+    what = (f"season {season} episode {episode}" if season and episode else f"episode {episode}" if episode else f"season {season}")
+    return (f"In the series that is playing or whose page is open, play {what}: open the episode list (player controls or the series page), "
+            f"choose {'season ' + str(season) + ' if needed, then ' if season else ''}{'episode ' + str(episode) + ', ' if episode else 'the first episode, '}and start playing it. "
+            "Stop (done) when it is playing; if it does not exist say so (cannot).")
+
+
 def parse_media_seek(raw):
     if re.match(r"(?:play|watch|put on)\s+(?!it\b|this\b|that\b|from\b|the (?:movie|show|video|episode)\b)\w+", raw) and \
             re.search(r"\bfrom (?:the )?(?:beginning|start|top)$", raw):
@@ -147,6 +181,9 @@ def parse_rules(text, apps):
     seek = parse_media_seek(raw)
     if seek:
         return seek
+    series = parse_series(raw)
+    if series:
+        return {"action": "screen_task", "goal": series}
     if re.fullmatch(r"(?:press |hit )?(?:backspace|delete|delete that|erase|clear)(?: (\w+))?(?: letters?| characters?)?", raw):
         n = _number(raw) or 1
         return {"action": "backspace", "steps": max(1, min(40, n))}
