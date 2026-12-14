@@ -44,7 +44,7 @@ class Fake:
         return 0, ""
 
 
-CFG = {"host": "192.168.1.50", "adb_port": 5555, "mac": "00:00:00:00:00:00", "duck_volume": 3, "max_volume": 60,
+CFG = {"host": "192.168.1.50", "adb_port": 5555, "mac": "00:00:00:00:00:00", "duck_volume": 1, "max_volume": 20,
        "apps": {"youtube": "com.google.android.youtube.tv", "netflix": "com.netflix.ninja"}}
 
 
@@ -115,7 +115,7 @@ def test_segmenter_ignores_blip():
 def test_voice_volume_capped():
     f = Fake(); t = tv(f)
     t.execute({"action": "volume_set", "level": 100})
-    assert f.vol <= 60 + 3 and f.vol >= 57
+    assert t.to_screen(f.vol) == 20          # capped at bar 20
 
 
 def test_open_app_verified_and_failure_reported():
@@ -130,3 +130,11 @@ def test_open_app_verified_and_failure_reported():
         return r
     t2 = TV(CFG, runner=never_opens, sleeper=lambda s: None, log=lambda m: None)
     assert "doesn't look open" in t2.execute({"action": "open_app", "app": "netflix"})
+
+
+def test_bar_number_conversion():
+    assert [TV.to_android(n) for n in (0, 1, 2, 6)] == [0, 2, 5, 17]
+    assert [TV.to_screen(x) for x in (0, 2, 5, 17, 20)] == [0, 1, 2, 6, 7]
+    f = Fake(vol=5); t = tv(f)
+    assert t.execute({"action": "volume_set", "level": 6}) == "Volume 6."
+    assert t.to_screen(f.vol) == 6

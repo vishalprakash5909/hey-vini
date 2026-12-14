@@ -28,8 +28,9 @@ class TV:
         self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
         self.serial = f"{self.host}:{self.port}"
         self.mac, self.apps = cfg.get("mac"), cfg.get("apps", {})
-        self.duck_level = int(cfg.get("duck_volume", 3))
-        self.max_volume = int(cfg.get("max_volume", 60))      # voice can never set the TV louder than this
+        # Config volumes are the numbers on the TV's own volume bar ("screen units"); Android reports ~3x that.
+        self.duck_level = self.to_android(int(cfg.get("duck_volume", 1)))
+        self.max_volume = int(cfg.get("max_volume", 20))      # screen units: voice can never set the TV louder than this
         self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
         self._saved_volume = None
         self._lock = threading.Lock()
@@ -81,6 +82,15 @@ class TV:
             if tok.isdigit():
                 return int(tok)
         return None
+
+    @staticmethod
+    def to_android(screen):
+        """TV bar number -> Android stream level (measured: bar 2 = level 5, so level = 3*bar - 1)."""
+        return 0 if screen <= 0 else 3 * screen - 1
+
+    @staticmethod
+    def to_screen(level):
+        return max(0, round((level + 1) / 3))
 
     VOL_STEP = 3   # measured on the TCL C72K: one volume key = 3 units on the 0-100 scale
 
@@ -191,14 +201,15 @@ class TV:
             return "Volume up." if a == "volume_up" else "Volume down."
         if a == "volume_set":
             self.forget_saved_volume()
-            lvl = min(intent["level"], self.max_volume)
-            if not self.set_volume(lvl):
+            want = min(intent["level"], self.max_volume)           # what Vi sees on the TV's volume bar
+            if not self.set_volume(self.to_android(want)):
                 return "That didn't work."
             self.sleep(0.5)
             cur = self.get_volume()
-            if cur is None or cur == lvl:
-                return f"Volume {lvl}."
-            return f"Volume is {cur}, the closest I can get to {lvl}."      # the TV moves in steps of about 3
+            shown = None if cur is None else self.to_screen(cur)
+            if shown is None or shown == want:
+                return f"Volume {want}."
+            return f"Volume is {shown}, the closest I can get to {want}."
         if a in ("mute", "unmute"):
             self.forget_saved_volume()
             self.key("mute")

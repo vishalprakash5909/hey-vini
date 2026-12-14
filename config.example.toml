@@ -23,8 +23,8 @@ vocab = ["Darshan Raval", "Arijit Singh", "Netflix", "YouTube"]   # names you as
 host = "192.168.1.50"    # only this host is ever contacted
 adb_port = 5555
 mac = "00:00:00:00:00:00" # for Wake-on-LAN
-duck_volume = 3           # TV volume while Vini listens (0-15 scale on most Google TVs)
-max_volume = 60           # voice can never set the TV louder than this
+duck_volume = 1           # TV volume bar number while Vini listens
+max_volume = 20           # TV volume bar number: voice can never set the TV louder than this
 apps = { youtube = "com.google.android.youtube.tv", netflix = "com.netflix.ninja", prime = "com.amazon.amazonvideo.livingroom", hotstar = "in.startv.hotstar", spotify = "com.spotify.tv.android" }
 
 [llm]
