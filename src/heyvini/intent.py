@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -35,6 +35,16 @@ def _number(s):
 
 
 def parse_rules(text, apps):
+    raw = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
+    raw = re.sub(r"\s+", " ", raw).strip()
+    # on-screen navigation (normalize() drops "ok"/"okay", so look at the raw words first)
+    if re.fullmatch(r"(?:press |hit |click )?(?:ok|okay|select|enter|click|choose this|choose it|this one|resume|continue watching|resume watching)(?: button)?", raw):
+        return {"action": "select"}
+    m = re.fullmatch(r"(?:move |go |scroll |swipe )?(up|down|left|right)(?: (\w+))?(?: times?)?", raw)
+    if m:
+        n = _number(m.group(2) or "") or 1
+        return {"action": "dpad", "dir": m.group(1), "steps": max(1, min(10, n))}
     t = normalize(text)
     if not t:
         return None
@@ -69,7 +79,7 @@ def parse_rules(text, apps):
     # media
     if re.search(r"\b(pause|stop)\b", t):
         return {"action": "pause"}
-    if re.search(r"\b(resume|continue|play|unpause)\b$", t) or t in ("play", "resume"):
+    if re.search(r"\b(continue|play|unpause)\b$", t) or t == "play":
         return {"action": "play"}
     if re.search(r"\b(go )?home\b", t):
         return {"action": "home"}
@@ -98,6 +108,13 @@ def validate(intent, apps):
     if a == "search":
         q = str(intent.get("query", "")).strip()[:120]
         return {"action": "search", "app": "youtube", "query": q} if q else None
+    if a == "dpad":
+        if intent.get("dir") not in ("up", "down", "left", "right"):
+            return None
+        try:
+            return {"action": a, "dir": intent["dir"], "steps": max(1, min(10, int(intent.get("steps", 1))))}
+        except (TypeError, ValueError):
+            return None
     if a == "volume_set":
         try:
             return {"action": a, "level": max(0, min(100, int(intent["level"])))}

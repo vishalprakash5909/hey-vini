@@ -1,12 +1,14 @@
 """TV driver over ADB. Only ever talks to the one host in config. Spoken text is passed as ONE argv element
 (never through a shell) and URL-encoded for search deep links."""
 import socket
+import threading
 import subprocess
 import time
 import urllib.parse
 
 KEY = {"power_on": 224, "power_off": 223, "volume_up": 24, "volume_down": 25, "mute": 164, "play_pause": 85,
-       "pause": 127, "play": 126, "home": 3, "back": 4}
+       "pause": 127, "play": 126, "home": 3, "back": 4,
+       "select": 23, "up": 19, "down": 20, "left": 21, "right": 22}
 
 
 def default_runner(argv, timeout=10):
@@ -29,6 +31,7 @@ class TV:
         self.duck_level = int(cfg.get("duck_volume", 3))
         self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
         self._saved_volume = None
+        self._lock = threading.Lock()
 
     # -- low level -------------------------------------------------------
     def _adb(self, *args, timeout=10):
@@ -83,12 +86,17 @@ class TV:
 
     def duck(self):
         """Lower the TV while Vini listens; remember the level so restore() can undo it."""
-        if self._saved_volume is not None or not self.reachable():
-            return
-        v = self.get_volume()
-        if v is not None and v > self.duck_level:
-            self._saved_volume = v
-            self.set_volume(self.duck_level)
+        with self._lock:
+            if self._saved_volume is not None or not self.reachable():
+                return
+            v = self.get_volume()
+            if v is not None and v > self.duck_level:
+                self._saved_volume = v
+                self.set_volume(self.duck_level)
+
+    def join_duck(self):
+        with self._lock:      # waits for a running duck() to finish before commands/restore
+            pass
 
     def restore(self):
         if self._saved_volume is not None:
@@ -143,6 +151,12 @@ class TV:
             self.forget_saved_volume()
             self.key("mute")
             return "Muted." if a == "mute" else "Unmuted."
+        if a == "select":
+            return "Selecting." if self.key("select") else "That didn't work."
+        if a == "dpad":
+            for _ in range(intent.get("steps", 1)):
+                self.key(intent["dir"])
+            return f"{intent['dir'].capitalize()}."
         if a in ("pause", "play", "home", "back"):
             self.key(a)
             return {"pause": "Paused.", "play": "Playing.", "home": "Going home.", "back": "Going back."}[a]

@@ -4,13 +4,14 @@ input_device = "MacBook Air Microphone"   # substring match; later e.g. "PowerCo
 output_device = ""                         # empty = system output (macOS `say`)
 sample_rate = 16000
 energy_threshold = 0.012                   # RMS gate; raise if the room is noisy
-silence_ms = 600
+silence_ms = 450
 max_segment_s = 6
 
 [wake]
 phrases = ["hey vini", "hey vinny", "hey winnie", "hey vinnie", "hey vini", "a vini", "hey veeni", "hey vinney"]
 engine = "whisper"        # "openwakeword" is planned for phase 2
-command_window_s = 7
+command_window_s = 10
+followup_s = 30           # after a command, keep listening this long without "Hey Vini"; each command restarts it
 
 [stt]
 whisper_bin = "/opt/homebrew/bin/whisper-cli"

@@ -1,7 +1,10 @@
 """Hey Vini main loop. `python -m heyvini.main [--dry-run] [--config path]`; CLI helper: bin/heyvini."""
 import argparse
 import queue
+import re
+import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -15,6 +18,9 @@ def log(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S ") + msg, flush=True)
 
 
+NAV_ACTIONS = {"open_app", "select", "dpad", "home", "back", "search"}
+
+
 class Vini:
     def __init__(self, cfg, dry_run=False, transcribe=None, speak=None):
         self.cfg, self.dry = cfg, dry_run
@@ -23,6 +29,7 @@ class Vini:
         self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
         self.speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
         self.recent = deque(maxlen=64)
+        self.last_action, self.last_time = None, 0.0
 
     def rate_ok(self):
         now, lim = time.time(), int(self.cfg["reply"].get("max_commands_per_minute", 10))
@@ -32,6 +39,23 @@ class Vini:
             return False
         self.recent.append(now)
         return True
+
+    def too_ambiguous(self, it, text):
+        """In follow-up mode there is no wake word, so a bare "right" or "down" (common in TV dialogue) is only a
+        command while Vi is navigating: within 12 s of open / select / a move / home / back / search. Otherwise a
+        direction needs an explicit verb or a count ("move right", "go down 3")."""
+        if it.get("action") != "dpad":
+            return False
+        if re.search(r"\b(move|go|scroll|swipe)\b|\d|\b(two|three|four|five|six|seven|eight|nine|ten)\b", text.lower()):
+            return False
+        navigating = self.last_action in NAV_ACTIONS and time.time() - self.last_time <= 12
+        return not navigating
+
+    def chime(self):
+        """Instant acknowledgement (a short system sound), much faster than speaking 'Yes?'."""
+        if self.dry:
+            log("CHIME"); return
+        subprocess.Popen(["/usr/bin/afplay", "/System/Library/Sounds/Tink.aiff"])
 
     def dbg(self, label, text):
         if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
@@ -49,6 +73,7 @@ class Vini:
             return None
         log("action=" + it["action"])              # the action only, never the spoken words
         self.speak(self.tv.execute(it))
+        self.last_action, self.last_time = it["action"], time.time()
         return it
 
     def on_segment(self, seg, next_segment):
@@ -60,32 +85,74 @@ class Vini:
             return False
         log("wake")
         try:
-            self.tv.duck()
+            threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
             if not rest.strip():
-                self.speak("Yes?")
+                self.chime()
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
                 self.dbg("followup", rest)
-            if rest.strip():
-                self.handle_command(rest)
-            else:
+            if not rest.strip():
                 self.speak("I didn't hear a command.")
+            else:
+                self.tv.join_duck()
+                done = self.handle_command(rest)
+                # Follow-up window (applies however the first command arrived): keep listening for a few seconds
+                # without "Hey Vini". Only a command that parses is acted on (TV dialogue is ignored silently);
+                # each success restarts the window.
+                win = float(self.cfg["wake"].get("followup_s", 5))
+                deadline = time.time() + win
+                while done and win > 0:
+                    left = deadline - time.time()
+                    nxt = next_segment(left) if left > 0.3 else None
+                    if nxt is None:
+                        break
+                    text = self.transcribe(nxt)
+                    self.dbg("followup", text)
+                    woke2, rest2 = wake.match_wake(text, self.cfg["wake"]["phrases"])
+                    text = rest2 if woke2 else text
+                    it = intents.parse(text, self.apps, self.cfg.get("llm"))
+                    if it is None or self.too_ambiguous(it, text):
+                        continue
+                    done = self.handle_command(text)
+                    deadline = time.time() + win       # only a successful command restarts the window
         finally:
+            self.tv.join_duck()
             self.tv.restore()
         return True
+
+
+def make_transcriber(cfg):
+    """Prefer the persistent whisper server; fall back to the CLI per clip if it is down."""
+    srv = stt.Server(cfg["stt"])
+    ok = srv.start()
+    log("whisper server " + ("ready" if ok else "unavailable, using CLI (slower)"))
+    rate = cfg["audio"]["sample_rate"]
+
+    def tr(a):
+        if srv.alive():
+            try:
+                return srv.transcribe(a, rate)
+            except Exception:
+                log("whisper server error, using CLI")
+        return stt.transcribe(a, cfg["stt"], rate)
+    return tr, srv
 
 
 def run(cfg, dry_run=False):
     a = cfg["audio"]
     dev = audio.pick_input(a["input_device"], log)
     seg = audio.Segmenter(a["sample_rate"], a["energy_threshold"], a["silence_ms"], a["max_segment_s"])
-    vini = Vini(cfg, dry_run)
+    tr, srv = make_transcriber(cfg)
+    vini = Vini(cfg, dry_run, transcribe=tr)
+    import atexit; atexit.register(srv.stop)
     stream, q = audio.stream_blocks(dev, a["sample_rate"])
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")
     last_hb = 0.0
     log(f"Hey Vini ready (config {cfg['_path']}, input {dev if dev is not None else 'default'}, dry_run={dry_run})")
 
     def next_segment(timeout):
+        while not q.empty():                    # drop what the mic heard while Vini was speaking (its own voice)
+            q.get_nowait()
         end = time.time() + timeout
         s = audio.Segmenter(a["sample_rate"], a["energy_threshold"], a["silence_ms"], a["max_segment_s"])
         while time.time() < end:
