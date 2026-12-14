@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 KEY = {"power_on": 224, "power_off": 223, "volume_up": 24, "volume_down": 25, "mute": 164, "play_pause": 85,
        "pause": 127, "play": 126, "home": 3, "back": 4,
-       "select": 23, "enter": 66, "backspace": 67, "up": 19, "down": 20, "left": 21, "right": 22}
+       "select": 23, "previous": 88, "enter": 66, "backspace": 67, "up": 19, "down": 20, "left": 21, "right": 22}
 
 
 def default_runner(argv, timeout=10):
@@ -180,6 +180,54 @@ class TV:
                 return True
         return False
 
+    # -- playback position (from the TV's media session) ----------------------------------------
+    SEEK_STEP = 10      # seconds per left/right key in the players tested (Hotstar)
+
+    def playback(self):
+        """(state, position in seconds right now, speed) of the playing/paused/buffering media, or None.
+        The TV reports the position as of its last update, so add the time since then (TV uptime clock)."""
+        code, out = self._adb("shell", "cat /proc/uptime; dumpsys media_session", timeout=12)
+        if code != 0:
+            return None
+        m_up = re.match(r"\s*([0-9.]+)", out)
+        for m in re.finditer(r"state=(PLAYING|PAUSED|BUFFERING)\(\d\), position=(\d+), buffered position=\d+, speed=([0-9.]+), updated=(\d+)", out):
+            state, pos, speed, upd = m.group(1), int(m.group(2)), float(m.group(3)), int(m.group(4))
+            now = pos
+            if m_up and state == "PLAYING":
+                now = pos + max(0, int(float(m_up.group(1)) * 1000) - upd) * speed
+            return state, now / 1000.0, speed
+        return None
+
+    def seek_by(self, seconds):
+        presses = min(180, round(abs(seconds) / self.SEEK_STEP))
+        if presses == 0:
+            return True
+        self.press("right" if seconds > 0 else "left", presses)
+        return True
+
+    def seek_to(self, target):
+        """Move to an absolute time with left/right keys, then check the position and correct once."""
+        for _ in range(6):                      # each round moves at most 30 min (180 key presses)
+            pb = self.playback()
+            if pb is None:
+                return False
+            diff = target - pb[1]
+            if abs(diff) <= self.SEEK_STEP:
+                return True
+            self.seek_by(diff)
+            self.sleep(2.5)
+        pb = self.playback()
+        return pb is not None and abs(target - pb[1]) <= 2 * self.SEEK_STEP
+
+    def restart_playback(self):
+        """Start the current video from the beginning (the 'previous' media key does it in Hotstar); verify."""
+        self.key("previous")
+        self.sleep(2.5)
+        pb = self.playback()
+        if pb is not None and pb[1] < 15:
+            return True
+        return self.seek_to(0)
+
     # -- reading the screen + Google TV search -------------------------------------------------
     def ui_nodes(self):
         """What is on screen right now, as [{text, desc, cls, box}] (Google TV's own screens expose their text)."""
@@ -225,8 +273,19 @@ class TV:
 
     pending = None
 
-    def play_title(self, title):
-        """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now."""
+    def _after_play(self, said, restart):
+        if not restart:
+            return said
+        for _ in range(12):                      # wait for the player to start (profile pickers can delay it)
+            self.sleep(2.5)
+            pb = self.playback()
+            if pb and pb[0] == "PLAYING" and pb[1] > 3:
+                return said[:-1] + ", from the beginning." if self.restart_playback() else said + " I couldn't restart it."
+        return said + " It didn't start playing, so I couldn't go back to the beginning."
+
+    def play_title(self, title, restart=False):
+        """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now.
+        restart=True: once it is playing, jump back to the start (otherwise it resumes where you stopped)."""
         self.pending = None
         self.key("home")
         self.sleep(1.8)
@@ -260,8 +319,8 @@ class TV:
         names = list(dict.fromkeys(n for n, _ in free))
         if len(names) == 1:
             self.tap_box(free[0][1])
-            return f"Playing {title} on {names[0]}."
-        self.pending = {"time": __import__("time").time(), "options": free, "title": title}
+            return self._after_play(f"Playing {title} on {names[0]}.", restart)
+        self.pending = {"time": __import__("time").time(), "options": free, "title": title, "restart": restart}
         return f"{title} is on {', '.join(names[:-1])} and {names[-1]}. Which one?"
 
     def pick_provider(self, text):
@@ -288,7 +347,7 @@ class TV:
             return None
         self.pending = None
         self.tap_box(choice[1])
-        return f"Playing {pend['title']} on {choice[0]}."
+        return self._after_play(f"Playing {pend['title']} on {choice[0]}.", pend.get("restart", False))
 
     # -- intents ---------------------------------------------------------
     def execute(self, intent):
@@ -361,7 +420,26 @@ class TV:
             return "Muted." if a == "mute" else "Unmuted."
         if a == "play_title":
             self.forget_saved_volume()
-            return self.play_title(intent["title"])
+            return self.play_title(intent["title"], intent.get("restart", False))
+        if a == "restart":
+            return "Starting over." if self.restart_playback() else "I couldn't restart it."
+        if a in ("seek", "seek_to"):
+            if self.playback() is None:
+                return "Nothing seems to be playing."
+            if a == "seek":
+                before = self.playback()
+                self.seek_by(intent["seconds"])
+                self.sleep(2.5)
+                after = self.playback()
+                moved = None if not before or not after else after[1] - before[1] - (2.5 if before[0] == "PLAYING" else 0)
+                want = intent["seconds"]
+                if moved is not None and abs(moved) < abs(want) * 0.3:
+                    return "I pressed the keys, but this player barely moved. Try the arrows on the remote."
+                m = abs(want)
+                spoken = f"{m // 60} minutes" if m >= 60 and m % 60 == 0 else f"{m} seconds"
+                return f"Skipping {'forward' if want > 0 else 'back'} {spoken}."
+            ok = self.seek_to(intent["seconds"])
+            return f"Jumping to {intent['seconds'] // 60} minutes." if ok else "I couldn't reach that time. This player may not accept seek keys."
         if a == "type":
             # `adb shell input text` re-parses its argument on the TV: spaces become %s, the whole thing is one
             # single-quoted word, and clean_typed() already removed every character that could end the quote.

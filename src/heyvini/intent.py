@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -58,6 +58,44 @@ def parse_typing(text):
     return None
 
 
+_UNIT = {"hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600, "minute": 60, "minutes": 60, "min": 60, "mins": 60,
+         "second": 1, "seconds": 1, "sec": 1, "secs": 1}
+
+
+def parse_duration(t):
+    """'1 hour 5 minutes', 'ten minutes', 'half an hour', 'a minute' -> seconds (None if no duration)."""
+    t = t.lower().replace("-", " ")
+    if re.search(r"\bhalf an? hour\b", t):
+        return 1800
+    total, found = 0, False
+    for m in re.finditer(r"\b(\d+(?:\.\d+)?|an?|" + "|".join(_NUM) + r")\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b", t):
+        q = m.group(1)
+        n = 1 if q in ("a", "an") else float(q) if q[0].isdigit() else _NUM[q]
+        total += n * _UNIT[m.group(2)]
+        found = True
+    return int(total) if found else None
+
+
+def parse_media_seek(raw):
+    if re.match(r"(?:play|watch|put on)\s+(?!it\b|this\b|that\b|from\b|the (?:movie|show|video|episode)\b)\w+", raw) and \
+            re.search(r"\bfrom the (?:beginning|start|top)$", raw):
+        return None                       # "play Doctor Strange from the beginning" is a title search with restart
+    if re.search(r"\b(from the beginning|from the start|from the top|start over|restart|play again|from scratch|beginning of)\b", raw):
+        return {"action": "restart"}
+    m = re.search(r"\b(?:go to|jump to|seek to|skip to|start from|play from|move to)\b (.+)$", raw)
+    if m:
+        d = parse_duration(m.group(1))
+        if d is not None:
+            return {"action": "seek_to", "seconds": d}
+    m = re.search(r"\b(skip|forward|fast forward|go forward|jump forward|ahead|rewind|go back|skip back|backward|back|jump back)\b", raw)
+    if m:
+        d = parse_duration(raw)
+        if d:
+            back = re.search(r"\b(rewind|go back|skip back|backward|back|jump back)\b", raw) and not re.search(r"\b(forward|ahead)\b", raw)
+            return {"action": "seek", "seconds": -d if back else d}
+    return None
+
+
 def parse_rules(text, apps):
     typed = parse_typing(text)
     if typed:
@@ -66,6 +104,9 @@ def parse_rules(text, apps):
     raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
     # on-screen navigation (normalize() drops "ok"/"okay", so look at the raw words first)
+    seek = parse_media_seek(raw)
+    if seek:
+        return seek
     if re.fullmatch(r"(?:press |hit )?(?:backspace|delete|delete that|erase|clear)(?: (\w+))?(?: letters?| characters?)?", raw):
         n = _number(raw) or 1
         return {"action": "backspace", "steps": max(1, min(40, n))}
@@ -155,9 +196,11 @@ def parse_rules(text, apps):
     m2 = re.match(r"^(?:play|watch|find|put on|show me)\s+(?:me\s+)?(?:the\s+)?(?:movie\s+|show\s+|series\s+)?(.+)$", t)
     if m2:
         title = clean_typed(m2.group(1))
+        restart = bool(re.search(r"\s+from (?:the )?(?:beginning|start|top)$", title))
+        title = re.sub(r"\s+from (?:the )?(?:beginning|start|top)$", "", title)
         title = re.sub(r"\s+(?:on|in)\s+(?:netflix|hotstar|prime(?: video)?|zee5?|sony ?liv|crunchyroll)$", "", title).strip()
         if title and len(title.split()) <= 8:
-            return {"action": "play_title", "title": title}
+            return {"action": "play_title", "title": title, **({"restart": True} if restart else {})}
     return None
 
 
@@ -172,7 +215,15 @@ def validate(intent, apps):
         return {"action": "search", "app": "youtube", "query": q} if q else None
     if a == "play_title":
         t = clean_typed(str(intent.get("title", "")))
-        return {"action": "play_title", "title": t} if t else None
+        return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {})} if t else None
+    if a == "restart":
+        return {"action": a}
+    if a in ("seek", "seek_to"):
+        try:
+            sec = int(intent["seconds"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return {"action": a, "seconds": max(-7200, min(14400, sec))} if (a == "seek" and sec) or (a == "seek_to" and sec >= 0) else None
     if a == "type":
         t = clean_typed(str(intent.get("text", "")))
         return {"action": "type", "text": t} if t else None
