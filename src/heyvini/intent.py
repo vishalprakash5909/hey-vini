@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -127,9 +127,9 @@ def parse_rules(text, apps):
              "sun nxt": "sunnxt", "sun next": "sunnxt", "jio tv": "jiotv", "jio": "jiotv", "apple tv": "appletv",
              "apple tv plus": "appletv", "mx player": "mxplayer", "m x player": "mxplayer"}
     name = t
-    m = re.search(r"\b(?:open|launch|start|go to|show|put on|watch|play|switch to)\b (?:the )?(.+)$", t)
+    m = re.search(r"\b(open|launch|start|go to|show|put on|watch|play|switch to)\b (?:the )?(.+)$", t)
     if m:
-        name = m.group(1)
+        name = m.group(2)
     elif len(t.split()) > 3:
         name = ""
     # one pass, longest alias first, whole words only ("zee 5" must not become "zee55")
@@ -141,8 +141,15 @@ def parse_rules(text, apps):
         return {"action": "open_app", "app": full}
     if len(words) == 1 and words[0] in apps:
         return {"action": "open_app", "app": words[0]}
-    if m and any(w in apps for w in words) and len(words) <= 3:
+    if m and m.group(1) in ("open", "launch", "start", "go to", "switch to") and any(w in apps for w in words) and len(words) <= 3:
         return {"action": "open_app", "app": next(w for w in words if w in apps)}
+    # "play Doctor Strange" / "watch Panchayat": hand the title to Google TV's own search
+    m2 = re.match(r"^(?:play|watch|find|put on|show me)\s+(?:me\s+)?(?:the\s+)?(?:movie\s+|show\s+|series\s+)?(.+)$", t)
+    if m2:
+        title = clean_typed(m2.group(1))
+        title = re.sub(r"\s+(?:on|in)\s+(?:netflix|hotstar|prime(?: video)?|zee5?|sony ?liv|crunchyroll)$", "", title).strip()
+        if title and len(title.split()) <= 8:
+            return {"action": "play_title", "title": title}
     return None
 
 
@@ -155,6 +162,9 @@ def validate(intent, apps):
     if a == "search":
         q = str(intent.get("query", "")).strip()[:120]
         return {"action": "search", "app": "youtube", "query": q} if q else None
+    if a == "play_title":
+        t = clean_typed(str(intent.get("title", "")))
+        return {"action": "play_title", "title": t} if t else None
     if a == "type":
         t = clean_typed(str(intent.get("text", "")))
         return {"action": "type", "text": t} if t else None

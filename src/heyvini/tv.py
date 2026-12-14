@@ -1,10 +1,12 @@
 """TV driver over ADB. Only ever talks to the one host in config. Spoken text is passed as ONE argv element
 (never through a shell) and URL-encoded for search deep links."""
+import re
 import socket
 import threading
 import subprocess
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 KEY = {"power_on": 224, "power_off": 223, "volume_up": 24, "volume_down": 25, "mute": 164, "play_pause": 85,
        "pause": 127, "play": 126, "home": 3, "back": 4,
@@ -178,6 +180,116 @@ class TV:
                 return True
         return False
 
+    # -- reading the screen + Google TV search -------------------------------------------------
+    def ui_nodes(self):
+        """What is on screen right now, as [{text, desc, cls, box}] (Google TV's own screens expose their text)."""
+        if self.dry:
+            return []
+        self._adb("shell", "uiautomator", "dump", "/sdcard/hv.xml", timeout=15)
+        code, out = self._adb("shell", "cat", "/sdcard/hv.xml", timeout=15)
+        if code != 0 or "<hierarchy" not in out:
+            return []
+        try:
+            root = ET.fromstring(out[out.index("<?xml"):] if "<?xml" in out else out)
+        except ET.ParseError:
+            return []
+        nodes = []
+        for n in root.iter("node"):
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+            if m:
+                nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "cls": n.get("class", ""),
+                              "box": tuple(int(g) for g in m.groups())})
+        return nodes
+
+    def tap_box(self, box):
+        x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+        return self._adb("shell", "input", "tap", str(x), str(y))[0] == 0
+
+    # Buttons on a Google TV title page: "JioHotstar, Watch now". Only free-to-play ones are ever pressed;
+    # Rent / Buy are reported but NEVER pressed (they cost money).
+    PLAY_WORDS = r"Watch now|Watch free|Watch with ads|Resume|Continue|Play|Start watching|Watch trailer"
+    PAY_WORDS = r"Rent|Buy|Subscribe|Purchase"
+
+    def _providers(self, nodes):
+        free, paid = [], []
+        for n in nodes:
+            if n["cls"].endswith("Button") and n["desc"]:
+                m = re.match(rf"^(.+?),\s*({self.PLAY_WORDS})\b", n["desc"], re.I)
+                if m and "trailer" not in m.group(2).lower():
+                    free.append((m.group(1).strip(), n["box"]))
+                    continue
+                m = re.match(rf"^(.+?),\s*({self.PAY_WORDS})\b", n["desc"], re.I)
+                if m:
+                    paid.append(m.group(1).strip())
+        return free, paid
+
+    pending = None
+
+    def play_title(self, title):
+        """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now."""
+        self.pending = None
+        self.key("home")
+        self.sleep(1.8)
+        nodes = self.ui_nodes()
+        field = next((n for n in nodes if n["cls"].endswith("EditText")), None)
+        if field is None:
+            tab = next((n for n in nodes if n["text"] == "Gemini"), None)
+            if tab is None:
+                return "I couldn't find Google TV's search."
+            self.tap_box(tab["box"])
+            self.sleep(2.2)
+            field = next((n for n in self.ui_nodes() if n["cls"].endswith("EditText")), None)
+            if field is None:
+                return "I couldn't find Google TV's search box."
+        self.tap_box(field["box"])
+        self.sleep(1.2)
+        t = title.replace("%", "").replace("'", "").replace(" ", "%s")
+        self._adb("shell", "input", "text", f"'{t}'")
+        self.sleep(0.8)
+        self.key("enter")
+        free, paid = [], []
+        for _ in range(6):                               # results take a few seconds
+            self.sleep(1.5)
+            free, paid = self._providers(self.ui_nodes())
+            if free or paid:
+                break
+        if not free and paid:
+            return f"{title} is only available to rent or buy on {', '.join(dict.fromkeys(paid))}. I won't pay for it."
+        if not free:
+            return f"I searched for {title}. Please pick from the screen, say select or move down."
+        names = list(dict.fromkeys(n for n, _ in free))
+        if len(names) == 1:
+            self.tap_box(free[0][1])
+            return f"Playing {title} on {names[0]}."
+        self.pending = {"time": __import__("time").time(), "options": free, "title": title}
+        return f"{title} is on {', '.join(names[:-1])} and {names[-1]}. Which one?"
+
+    def pick_provider(self, text):
+        """Answer to 'Which one?': provider name or 'first/second one'. Returns a reply or None if it isn't an answer."""
+        pend = self.pending
+        if not pend or __import__("time").time() - pend["time"] > 60:
+            self.pending = None
+            return None
+        t = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+        words = t.split()
+        ordinals = {"first": 0, "1st": 0, "one": 0, "second": 1, "2nd": 1, "two": 1, "third": 2, "3rd": 2, "three": 2}
+        choice = None
+        for i, (name, box) in enumerate(pend["options"]):
+            key = re.sub(r"[^a-z0-9]", "", name.lower())
+            if key and (key in t.replace(" ", "") or any(w and (w in key and len(w) >= 4) for w in words)):
+                choice = (name, box)
+                break
+        if choice is None:
+            for w in words:
+                if w in ordinals and ordinals[w] < len(pend["options"]):
+                    choice = pend["options"][ordinals[w]]
+                    break
+        if choice is None:
+            return None
+        self.pending = None
+        self.tap_box(choice[1])
+        return f"Playing {pend['title']} on {choice[0]}."
+
     # -- intents ---------------------------------------------------------
     def execute(self, intent):
         """Run an intent. Returns the sentence Vini should say."""
@@ -245,6 +357,9 @@ class TV:
             if (a == "mute") != bool(muted):
                 self.key("mute")
             return "Muted." if a == "mute" else "Unmuted."
+        if a == "play_title":
+            self.forget_saved_volume()
+            return self.play_title(intent["title"])
         if a == "type":
             # `adb shell input text` re-parses its argument on the TV: spaces become %s, the whole thing is one
             # single-quoted word, and clean_typed() already removed every character that could end the quote.

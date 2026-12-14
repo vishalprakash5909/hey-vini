@@ -78,6 +78,13 @@ class Vini:
 
     def handle_command(self, text):
         self.dbg("command", text)
+        if self.tv.pending:                                 # "Which one?" is waiting for an answer
+            reply = self.tv.pick_provider(text)
+            if reply:
+                log("action=choose")
+                self.speak(reply)
+                self.last_action, self.last_time = "select", time.time()
+                return {"action": "choose"}
         it = intents.parse(text, self.apps, self.cfg.get("llm"))
         if not it:
             log("action=none")
@@ -87,6 +94,8 @@ class Vini:
             self.speak("Slow down a little.")
             return None
         log("action=" + it["action"])              # the action only, never the spoken words
+        if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
+            threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
         said = self.tv.execute(it)
         if it["action"] in self.cfg["reply"].get("silent_actions", []) and not said.startswith(("I can't", "That didn't", "I couldn't")):
             self.sound("ack")                       # a quick tick instead of speaking: much faster to chain commands
@@ -130,6 +139,8 @@ class Vini:
                     woke2, rest2 = wake.match_wake(text, self.cfg["wake"]["phrases"])
                     text = rest2 if woke2 else text
                     it = intents.parse(text, self.apps, self.cfg.get("llm"))
+                    if self.tv.pending and it is None:
+                        it = {"action": "choose"}             # let handle_command try the pending question first
                     if it is None or self.too_ambiguous(it, text):
                         continue
                     done = self.handle_command(text)
