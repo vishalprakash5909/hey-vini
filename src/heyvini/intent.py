@@ -240,9 +240,13 @@ def parse_rules(text, apps):
         title = clean_typed(m2.group(1))
         restart = bool(re.search(r"\s+from (?:the )?(?:beginning|start|top)$", title))
         title = re.sub(r"\s+from (?:the )?(?:beginning|start|top)$", "", title)
-        title = re.sub(r"\s+(?:on|in)\s+(?:netflix|hotstar|prime(?: video)?|zee5?|sony ?liv|crunchyroll)$", "", title).strip()
+        prov = re.search(r"\s+(?:on|in|using|with|from)\s+(?:the\s+)?(?:amazon\s+)?(netflix|jio ?hotstar|hot ?star|prime(?: video)?|zee ?5|sony ?liv|crunchy ?roll|apple ?tv|jio ?cinema)(?: app)?$", title)
+        provider = None
+        if prov:
+            provider = re.sub(r"[^a-z0-9]", "", prov.group(1)).replace("video", "").replace("hotstar", "hotstar")
+            title = title[:prov.start()].strip()
         if title and len(title.split()) <= 8:
-            return {"action": "play_title", "title": title, **({"restart": True} if restart else {})}
+            return {"action": "play_title", "title": title, **({"restart": True} if restart else {}), **({"provider": provider} if provider else {})}
     return None
 
 
@@ -257,7 +261,8 @@ def validate(intent, apps):
         return {"action": "search", "app": "youtube", "query": q} if q else None
     if a == "play_title":
         t = clean_typed(str(intent.get("title", "")))
-        return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {})} if t else None
+        prov = re.sub(r"[^a-z0-9]", "", str(intent.get("provider", "")).lower())[:20]
+        return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {}), **({"provider": prov} if prov else {})} if t else None
     if a == "restart":
         return {"action": a}
     if a in ("seek", "seek_to"):

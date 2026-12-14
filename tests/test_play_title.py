@@ -10,7 +10,6 @@ CFG = {"host": "192.168.1.50", "adb_port": 5555, "mac": "00:00:00:00:00:00", "ma
     ("play Doctor Strange", "doctor strange"),
     ("watch Panchayat", "panchayat"),
     ("play the movie Inception", "inception"),
-    ("play Doctor Strange on Netflix", "doctor strange"),
     ("find Money Heist", "money heist"),
 ])
 def test_play_title_rule(text, title):
@@ -112,3 +111,32 @@ def test_cancel_stops_play_title_before_pressing_anything():
     t._nap = nap
     assert t.play_title("doctor strange") == "Cancelled."
     assert t.pending is None
+
+
+@pytest.mark.parametrize("text,title,prov", [
+    ("play doctor strange on prime video", "doctor strange", "prime"),
+    ("play panchayat on prime", "panchayat", "prime"),
+    ("watch money heist on netflix", "money heist", "netflix"),
+    ("play dune on hotstar", "dune", "hotstar"),
+    ("play oppenheimer on amazon prime video", "oppenheimer", "prime"),
+    ("play one piece on crunchyroll", "one piece", "crunchyroll"),
+    ("play jawan on zee 5", "jawan", "zee5"),
+])
+def test_play_title_with_provider(text, title, prov):
+    got = I.parse_rules(text, APPS)
+    assert got == {"action": "play_title", "title": title, "provider": prov}, got
+
+
+def test_provider_picks_that_app_even_when_two_offer_it():
+    t, f = tv(["JioHotstar, Watch now", "Prime Video, Watch now"])
+    assert t.execute({"action": "play_title", "title": "dune", "provider": "prime"}) == "Playing dune on Prime Video."
+    t, f = tv(["JioHotstar, Watch now", "Prime Video, Watch now"])
+    assert t.execute({"action": "play_title", "title": "dune", "provider": "hotstar"}) == "Playing dune on JioHotstar."
+
+
+def test_provider_not_offering_it_says_so_and_asks():
+    t, f = tv(["JioHotstar, Watch now"])
+    q = t.execute({"action": "play_title", "title": "dune", "provider": "prime"})
+    assert "isn't free on prime" in q and "JioHotstar" in q and t.pending
+    t, f = tv([])
+    assert "couldn't find dune on prime" in t.execute({"action": "play_title", "title": "dune", "provider": "prime"})

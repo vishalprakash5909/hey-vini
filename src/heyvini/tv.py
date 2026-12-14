@@ -315,15 +315,15 @@ class TV:
         if self.cancel.is_set():
             raise Cancelled()
 
-    def play_title(self, title, restart=False):
+    def play_title(self, title, restart=False, provider=None):
         self.cancel.clear()
         try:
-            return self._play_title(title, restart)
+            return self._play_title(title, restart, provider)
         except Cancelled:
             self.pending = None
             return "Cancelled."
 
-    def _play_title(self, title, restart=False):
+    def _play_title(self, title, restart=False, provider=None):
         """'play Doctor Strange': Google TV's own search (the Gemini tab), then press the provider's Watch now.
         restart=True: once it is playing, jump back to the start (otherwise it resumes where you stopped)."""
         self.pending = None
@@ -352,6 +352,19 @@ class TV:
             free, paid = self._providers(self.ui_nodes())
             if free or paid:
                 break
+        if provider:                                     # "play X on Prime Video": use that app or say it isn't there
+            key = lambda n: re.sub(r"[^a-z0-9]", "", n.lower())
+            mine = [(n, b) for n, b in free if provider in key(n)]
+            if mine:
+                free = mine[:1]
+            elif any(provider in key(n) for n in paid):
+                return f"{title} is only to rent or buy on {provider}. I won't pay for it."
+            elif free:
+                names = list(dict.fromkeys(n for n, _ in free))
+                self.pending = {"time": __import__("time").time(), "options": free, "title": title, "restart": restart}
+                return f"{title} isn't free on {provider}. It is on {', '.join(names[:-1]) + ' and ' if len(names) > 1 else ''}{names[-1]}. Which one?"
+            else:
+                return f"I couldn't find {title} on {provider}."
         if not free and paid:
             return f"{title} is only available to rent or buy on {', '.join(dict.fromkeys(paid))}. I won't pay for it."
         if not free:
@@ -461,7 +474,7 @@ class TV:
             return "Muted." if a == "mute" else "Unmuted."
         if a == "play_title":
             self.forget_saved_volume()
-            return self.play_title(intent["title"], intent.get("restart", False))
+            return self.play_title(intent["title"], intent.get("restart", False), intent.get("provider"))
         if a == "restart":
             return "Starting over." if self.restart_playback() else "I couldn't restart it."
         if a in ("seek", "seek_to"):
