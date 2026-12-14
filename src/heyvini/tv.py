@@ -186,7 +186,12 @@ class TV:
             return "Turning the TV off." if self.key("power_off") else "That didn't work."
         if a == "open_app":
             pkg = self.apps[intent["app"]]
-            ok = self._adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")[0] == 0
+            ok = False
+            for cat in ("LAUNCHER", "LEANBACK_LAUNCHER"):       # Prime Video and Crunchyroll TV apps only have the leanback one
+                code, out = self._adb("shell", "monkey", "-p", pkg, "-c", f"android.intent.category.{cat}", "1")
+                ok = code == 0 and "No activities found" not in out
+                if ok:
+                    break
             if not ok:
                 return f"I couldn't open {intent['app']}."
             return f"Opening {intent['app']}." if self._opened(pkg) else f"I sent the command, but {intent['app']} doesn't look open."

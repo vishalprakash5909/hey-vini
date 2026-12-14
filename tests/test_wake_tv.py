@@ -34,6 +34,8 @@ class Fake:
             return 0, f"Volume is {self.vol}"
         if "dumpsys" in a:
             return 0, "  mCurrentFocus=Window{abc u0 %s/com.x.Main}" % getattr(self, "fg", "com.google.android.apps.tv.launcherx")
+        if "monkey" in a and "LAUNCHER" in a and "LEANBACK" not in a and "leanbackonly" in a:
+            return 0, "** No activities found to run, monkey aborted."
         if "monkey" in a or " am " in " " + a + " ":
             self.fg = argv[argv.index("-p") + 1]
         if "keyevent" in a:      # the real TV ignores `--set`; volume keys move it by 3
@@ -145,3 +147,10 @@ def test_restore_respects_manual_change_made_while_ducked():
     t.duck(); f.vol += 9          # Vi uses the physical remote meanwhile
     t.restore()
     assert f.vol == 3 + 9
+
+
+def test_leanback_only_app_falls_back():
+    f = Fake(); cfg = {**CFG, "apps": {"prime": "leanbackonly.pkg"}}
+    t = TV(cfg, runner=f, sleeper=lambda s: None, log=lambda m: None)
+    assert t.execute({"action": "open_app", "app": "prime"}) == "Opening prime."
+    assert any("LEANBACK_LAUNCHER" in " ".join(c) for c in f.calls)

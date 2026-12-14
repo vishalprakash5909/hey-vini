@@ -1,7 +1,7 @@
 import pytest
 from heyvini import intent as I
 
-APPS = {"youtube": "x", "netflix": "y", "prime": "z", "hotstar": "h", "spotify": "s"}
+APPS = {"youtube": "x", "netflix": "y", "prime": "z", "hotstar": "h", "spotify": "s", "crunchyroll": "c", "zee5": "z5", "sonyliv": "sl"}
 
 
 @pytest.mark.parametrize("text,want", [
@@ -10,6 +10,11 @@ APPS = {"youtube": "x", "netflix": "y", "prime": "z", "hotstar": "h", "spotify":
     ("tv off", {"action": "power_off"}),
     ("turn on the tv", {"action": "power_on"}),
     ("switch on the TV", {"action": "power_on"}),
+    ("open Crunchyroll", {"action": "open_app", "app": "crunchyroll"}),
+    ("open crunchy roll", {"action": "open_app", "app": "crunchyroll"}),
+    ("open Prime Video", {"action": "open_app", "app": "prime"}),
+    ("open Zee 5", {"action": "open_app", "app": "zee5"}),
+    ("open Sony LIV", {"action": "open_app", "app": "sonyliv"}),
     ("open YouTube", {"action": "open_app", "app": "youtube"}),
     ("Open YouTube homepage.", {"action": "open_app", "app": "youtube"}),
     ("YouTube homepage", {"action": "open_app", "app": "youtube"}),

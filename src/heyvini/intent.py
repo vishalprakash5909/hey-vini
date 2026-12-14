@@ -93,16 +93,21 @@ def parse_rules(text, apps):
     if re.search(r"\bwhat can you do\b|\bhelp\b", t):
         return {"action": "help"}
     # open app: "open youtube", "open the youtube homepage", "go to netflix app", or just "youtube"
-    alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime": "prime",
-             "hot star": "hotstar", "disney plus": "hotstar", "disney": "hotstar", "jio hotstar": "hotstar"}
+    alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime video": "prime",
+             "amazon prime": "prime", "amazon": "prime", "hot star": "hotstar", "disney plus": "hotstar", "disney": "hotstar",
+             "jio hotstar": "hotstar", "crunchy roll": "crunchyroll", "crunchyroll": "crunchyroll", "crunchy": "crunchyroll",
+             "zee five": "zee5", "zee 5": "zee5", "zee": "zee5", "sony liv": "sonyliv", "sony lib": "sonyliv", "sony": "sonyliv",
+             "sun nxt": "sunnxt", "sun next": "sunnxt", "jio tv": "jiotv", "jio": "jiotv", "apple tv": "appletv",
+             "apple tv plus": "appletv", "mx player": "mxplayer", "m x player": "mxplayer"}
     name = t
     m = re.search(r"\b(?:open|launch|start|go to|show|put on|watch|play|switch to)\b (?:the )?(.+)$", t)
     if m:
         name = m.group(1)
     elif len(t.split()) > 3:
         name = ""
-    for k, v in alias.items():
-        name = name.replace(k, v)
+    # one pass, longest alias first, whole words only ("zee 5" must not become "zee55")
+    pat = r"\b(" + "|".join(re.escape(k) for k in sorted(alias, key=len, reverse=True)) + r")\b"
+    name = re.sub(pat, lambda m_: alias[m_.group(1)], name)
     words = [w for w in name.split() if w not in ("app", "the", "homepage", "home", "page", "screen", "channel", "website", "please", "on", "tv")]
     if len(words) == 1 and words[0] in apps:
         return {"action": "open_app", "app": words[0]}
