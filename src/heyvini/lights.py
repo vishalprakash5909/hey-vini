@@ -18,7 +18,7 @@ COLORS = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255), "yellow
 TEMPS = {"warm": 2700, "warm white": 2700, "soft": 2700, "cool": 5000, "cool white": 5000, "daylight": 6200, "neutral": 4000}
 
 
-def udp(ip, payload, timeout=1.0, retries=2):
+def udp(ip, payload, timeout=1.5, retries=3):
     """Send one JSON message to a bulb and return its reply (dict) or None."""
     data = json.dumps(payload).encode()
     for _ in range(retries):
