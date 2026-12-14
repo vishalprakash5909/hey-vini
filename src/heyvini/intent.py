@@ -86,21 +86,28 @@ def parse_rules(text, apps):
         return {"action": "pause"}
     if re.search(r"\b(continue|play|unpause)\b$", t) or t == "play":
         return {"action": "play"}
-    if re.search(r"\b(go )?home\b", t):
+    if re.search(r"\b(go )?home\b", t) and not any(a in t.split() for a in apps):
         return {"action": "home"}
     if re.search(r"\bgo back\b|^back$", t):
         return {"action": "back"}
     if re.search(r"\bwhat can you do\b|\bhelp\b", t):
         return {"action": "help"}
-    # open app
-    m = re.search(r"\b(?:open|launch|start|go to|show|put on|watch)\b (?:the )?(.+)$", t)
+    # open app: "open youtube", "open the youtube homepage", "go to netflix app", or just "youtube"
+    alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime": "prime",
+             "hot star": "hotstar", "disney plus": "hotstar", "disney": "hotstar", "jio hotstar": "hotstar"}
+    name = t
+    m = re.search(r"\b(?:open|launch|start|go to|show|put on|watch|play|switch to)\b (?:the )?(.+)$", t)
     if m:
-        name = m.group(1).replace(" app", "").strip()
-        alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime": "prime",
-                 "hot star": "hotstar", "disney": "hotstar", "disney plus": "hotstar"}
-        name = alias.get(name, name)
-        if name in apps:
-            return {"action": "open_app", "app": name}
+        name = m.group(1)
+    elif len(t.split()) > 3:
+        name = ""
+    for k, v in alias.items():
+        name = name.replace(k, v)
+    words = [w for w in name.split() if w not in ("app", "the", "homepage", "home", "page", "screen", "channel", "website", "please", "on", "tv")]
+    if len(words) == 1 and words[0] in apps:
+        return {"action": "open_app", "app": words[0]}
+    if m and any(w in apps for w in words) and len(words) <= 3:
+        return {"action": "open_app", "app": next(w for w in words if w in apps)}
     return None
 
 
