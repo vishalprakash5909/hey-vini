@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vini personal assistant: Plan v2</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1c2330;font-size:10.2pt;line-height:1.5;margin:0}
+h1{font-size:23pt;color:#12399b;margin:0 0 4px}
+h2{font-size:13.5pt;color:#12399b;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #dfe6f5;page-break-after:avoid}
+h3{font-size:11pt;margin:12px 0 4px;page-break-after:avoid}
+p{margin:6px 0} .sub{color:#6b7587;font-size:9.5pt;margin-bottom:10px}
+.goal{background:#eef3fc;border-left:4px solid #12399b;padding:9px 12px;margin:10px 0}
+.warn{background:#fff6e5;border-left:4px solid #d98a00;padding:9px 12px;margin:10px 0}
+.ok{background:#eaf7ef;border-left:4px solid #2a9456;padding:9px 12px;margin:10px 0}
+ul{margin:6px 0 6px 18px;padding:0} li{margin:2px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.3pt} tr{page-break-inside:avoid}
+th{background:#f3f6fb;text-align:left} th,td{border:1px solid #dfe6f5;padding:5px 8px;vertical-align:top}
+code,.m{font-family:Menlo,monospace;font-size:8.7pt;background:#f3f5f9;padding:0 3px;border-radius:3px}
+.pb{page-break-before:always}
+</style></head><body>
+<h1>Vini, your personal assistant</h1>
+<div class="sub">Plan v2, written 2026-12-15 after the first live tests of "Hey Vini" (TV control, port 8325). Replaces nothing in plan v1; builds on it. Nothing in this document is built yet unless it says so.</div>
+
+<div class="goal">Goal: one assistant, Vini, that you talk to at home (Mac mic, later a speakerphone) and from your phone anywhere. It controls the TV and your smart devices, answers and holds a conversation in English and Hindi, translates, and can build and change your apps through Claude. Claude is the brain, with a small local model as a fallback when the internet is down. Decision by Vi (2026-12-15): your existing Claude plan may be used; no separate API spend.</div>
+
+<h2>1. What is already working (built, tested live)</h2>
+<ul>
+<li>Wake phrases (Hey/OK/Hi Vini, Vini, Vinny), speech recognition on the Mac in about 0.1 s, a 30 s follow-up window without the wake word, sounds for listening/done/closed.</li>
+<li>TV: power off (and on from light standby, tested), open any installed app (list syncs from the TV every 10 min), search YouTube, volume in the numbers shown on the TV bar, mute on wake, directions/select/enter/delete, typing text, "play <title>" through Google TV's own search (Gemini tab), never pressing Rent/Buy.</li>
+<li>Safety: unknown speech does nothing, closed list of actions, voice volume cap, no shell injection, no audio stored.</li>
+</ul>
+<h3>New findings that shape the next phases</h3>
+<ul>
+<li><b>The TV screen can be read two ways.</b> Google TV's own screens expose their text (titles, "Watch now" buttons). Other apps (YouTube, Netflix, Prime Video) do not, but a screenshot over ADB works (tested: Prime Video's profile picker came through clearly). So "what is on screen" can go to Claude as a picture. Streaming video itself may come back black (copy protection); menus are fine.</li>
+<li><b>Standby:</b> after the sleep key the TV stayed reachable over ADB for the 2+ minutes tested, and the wake key brought it back in 0.1 s. Deep standby (hours) is not yet tested; Vini logs which method it used so this is learned in daily use. No Wake-on-LAN option exists on this TV.</li>
+<li><b>Memory is tight</b> (Mac swapping): the 5 GB local model cannot load next to Docker. The fallback must be a 1-2 GB model.</li>
+</ul>
+
+<h2>2. Phase A: the brain (Claude first, local fallback) and conversation</h2>
+<table>
+<tr><th style="width:24%">Part</th><th>Design</th></tr>
+<tr><td>Router</td><td>Every utterance goes: (1) <b>local rules</b> (TV/device commands, instant, works offline); (2) if no rule matches and the internet is up, <b>Claude</b>; (3) if offline or Claude is slow/unavailable, a <b>small local model</b> (about 1-3 GB, e.g. qwen3 1.7B or a 3B model; chosen by a speed/memory test, not assumed). Vini says out loud when it has fallen back.</td></tr>
+<tr><td>How Claude is called</td><td>Headless <span class="m">claude -p</span> on the Mac with this plan's login, as the Telegram bridge and app-chat already do. Short answers use a fast model; a "think hard" request uses a bigger one. Target: a spoken answer within about 5 s for simple questions. Longer tasks get "on it", then the result is spoken or sent to Telegram when done.</td></tr>
+<tr><td>Conversation</td><td>The 30 s follow-up window already exists. Add short-term memory (last few turns) so "and who directed it?" works. Vini may ask a question back ("Which one?") and take the answer without the wake word.</td></tr>
+<tr><td>Hindi + English</td><td>Switch to the multilingual whisper model (small, about 470 MB; Hindi quality is moderate, Hinglish less so). Replies in the language you used; macOS Hindi voice (Lekha) for speech. Language detected per utterance.</td></tr>
+<tr><td>Voice of the user</td><td>Optional: speaker recognition so only your voice is obeyed (not the TV). Free, local, small model. Weak with a distant mic and loud TV, so it waits for the speakerphone.</td></tr>
+<tr><td>Privacy</td><td>Audio never leaves the Mac. Only the <i>text</i> of what you asked goes to Claude, only for requests the rules could not handle. Logs keep actions, not words (debug log is now off).</td></tr>
+</table>
+
+<h2>3. Phase B: smart home (Home Assistant)</h2>
+<ul>
+<li>Run <b>Home Assistant</b> (free) in Docker on the server as the one place that talks to devices: Philips Hue (local Hue Bridge), Matter devices, and your <b>Samsung RS76CG8003S9HL fridge</b> through SmartThings (temperature, Power Cool/Freeze, door alerts; which controls exist depends on the model and will be confirmed in the SmartThings app first).</li>
+<li>Vini calls Home Assistant's local API with a token kept in the vault (<span class="m">vault/bin/secret</span>), never in files or chat. A new device is added in Home Assistant and becomes usable by voice without new Vini code ("turn on the bedroom light", "is the fridge door open?").</li>
+<li>Your Samsung and Hue logins are done by you in their own screens; Claude never sees those passwords.</li>
+<li>Door/temperature alerts go to Telegram through the existing alert service.</li>
+</ul>
+
+<h2>4. Phase C: Vini on your phone, wherever you are</h2>
+<ul>
+<li>The Mac's microphone is in Bangalore. From Lucknow the phone is the microphone: a small web app (PWA) with a big push-to-talk button, or Telegram voice notes into the existing bridge, both talking to the same brain on the server. Wake-word listening on the phone is not planned (battery, Android limits).</li>
+<li>Access through Cloudflare Access like your other apps (<span class="m">vini.vedassync.in</span>, admins only, needs Vi's yes for the tunnel route and Access app), or a free VPN such as Tailscale for private access. Speech to text happens on the server, replies come back as voice and text.</li>
+<li>Works with every capability above: TV, devices, questions, translation, building apps.</li>
+</ul>
+
+<h2 class="pb">5. Phases D and E (later)</h2>
+<table>
+<tr><th style="width:24%">Phase</th><th>Design and limits</th></tr>
+<tr><td>D: build apps by voice</td><td>Vini hands the request to <span class="m">claude -p</span> in the drive folder exactly like the Telegram bridge: normal permission rules, blocked actions come back as Allow/Deny, and every risky step needs a spoken "confirm" or a tap on the phone. Speech recognition mishears, so destructive actions (deploys, deletes) are never taken on a single utterance. Results are summarised aloud and sent to Telegram.</td></tr>
+<tr><td>E: live translation</td><td>"Translate mode": Vini listens, translates each sentence to the other language, and speaks it. Common languages with the local model, better with Claude; expect about 3-5 s per sentence, so it is consecutive interpreting, not simultaneous.</td></tr>
+<tr><td>Screen reading ("click the Resume button")</td><td>Screenshot over ADB to Claude, which describes the screen and says which way to move; Vini presses the keys. Works for menus (not for copy-protected video). Needs Phase A. Google TV's own screens can already be read without a picture.</td></tr>
+<tr><td>Replacing Google Assistant</td><td>The direction, not a promise: calls, messages, phone alarms and music on the phone need a phone app, a separate project.</td></tr>
+<tr><td>Optional, not planned: ad-free launcher</td><td>Custom Android TV launcher over ADB; may be undone by TV updates; needs its own plan and your yes.</td></tr>
+</table>
+
+<h2>6. Order, effort and what I need from you</h2>
+<table>
+<tr><th style="width:12%">Order</th><th>Phase</th><th style="width:30%">Needs from you</th></tr>
+<tr><td>1</td><td>A: router + Claude + small local model + conversation memory + Hindi/English</td><td>Nothing new (Claude plan already approved).</td></tr>
+<tr><td>2</td><td>B: Home Assistant, Hue, fridge</td><td>Fridge in the SmartThings app; Hue Bridge on the network; you do the logins; vault entries typed by you.</td></tr>
+<tr><td>3</td><td>C: phone web app / Telegram voice, remote access</td><td>Your yes to the tunnel route and Access app (or Tailscale install on the phone).</td></tr>
+<tr><td>4</td><td>D, then E</td><td>Your confirmation rules for what Vini may do alone.</td></tr>
+</table>
+<div class="warn"><b>Risks:</b> memory on the Mac (local model size, Home Assistant adds a container), speech accuracy for Hindi and names, Google TV changing its screens (the search flow reads buttons by their text, so it survives small changes, not big ones), Claude being slower than 5 s on some questions, and an always-on microphone: keep the privacy rules above.</div>
+</body></html>

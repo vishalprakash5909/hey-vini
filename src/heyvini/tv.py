@@ -299,7 +299,9 @@ class TV:
                     "mute, pause and play.")
         if a == "power_on":
             if self.ensure() and self.key("power_on"):
+                self.log("power_on method=adb")
                 return "Turning the TV on."
+            self.log("power_on method=wol (adb unreachable: deep standby)")
             self.send_wol()
             for _ in range(6):
                 self.sleep(5)
