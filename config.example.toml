@@ -31,3 +31,6 @@ model = "qwen3:8b"
 [reply]
 voice = ""                # empty = system default `say` voice
 max_commands_per_minute = 10
+
+[debug]
+log_transcripts = false  # true writes what Vini heard to the local log (tuning only)

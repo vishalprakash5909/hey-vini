@@ -33,7 +33,12 @@ class Vini:
         self.recent.append(now)
         return True
 
+    def dbg(self, label, text):
+        if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
+            log(f"heard[{label}]: {text}")
+
     def handle_command(self, text):
+        self.dbg("command", text)
         it = intents.parse(text, self.apps, self.cfg.get("llm"))
         if not it:
             log("action=none")
@@ -48,7 +53,9 @@ class Vini:
 
     def on_segment(self, seg, next_segment):
         """next_segment(timeout_s) -> audio or None; used to wait for the command after the wake phrase."""
-        woke, rest = wake.match_wake(self.transcribe(seg), self.cfg["wake"]["phrases"])
+        heard = self.transcribe(seg)
+        self.dbg("segment", heard)
+        woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
         if not woke:
             return False
         log("wake")
@@ -58,6 +65,7 @@ class Vini:
                 self.speak("Yes?")
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
+                self.dbg("followup", rest)
             if rest.strip():
                 self.handle_command(rest)
             else:

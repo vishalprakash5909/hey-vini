@@ -119,12 +119,12 @@ def parse_llm(text, apps, cfg, opener=urllib.request.urlopen):
                   '{"action": one of ' + json.dumps(sorted(ACTIONS)) + ', "app": one of ' + json.dumps(sorted(apps)) +
                   ' (for open_app), "query": text (for search), "level": 0-100 (volume_set), "steps": 1-10}. '
                   'If the command is not about controlling the TV reply {"action":"none"}.')
-    body = json.dumps({"model": cfg["model"], "stream": False, "think": False, "format": "json",
+    body = json.dumps({"model": cfg["model"], "stream": False, "think": False, "keep_alive": "30m", "format": "json",
                        "options": {"temperature": 0},
                        "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text[:300]}]}).encode()
     req = urllib.request.Request(cfg["url"], data=body, headers={"Content-Type": "application/json"})
     try:
-        with opener(req, timeout=20) as r:
+        with opener(req, timeout=10) as r:
             msg = json.load(r)["message"]["content"]
         return validate(json.loads(msg), apps)
     except Exception:
