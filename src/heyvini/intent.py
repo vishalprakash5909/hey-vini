@@ -78,9 +78,9 @@ def parse_duration(t):
 
 def parse_media_seek(raw):
     if re.match(r"(?:play|watch|put on)\s+(?!it\b|this\b|that\b|from\b|the (?:movie|show|video|episode)\b)\w+", raw) and \
-            re.search(r"\bfrom the (?:beginning|start|top)$", raw):
+            re.search(r"\bfrom (?:the )?(?:beginning|start|top)$", raw):
         return None                       # "play Doctor Strange from the beginning" is a title search with restart
-    if re.search(r"\b(from the beginning|from the start|from the top|start over|restart|play again|from scratch|beginning of)\b", raw):
+    if re.search(r"\b(from (?:the )?(?:beginning|start|top)|start over|restart|play again|from scratch|beginning of|the beginning)\b", raw):
         return {"action": "restart"}
     m = re.search(r"\b(?:go to|jump to|seek to|skip to|start from|play from|move to)\b (.+)$", raw)
     if m:

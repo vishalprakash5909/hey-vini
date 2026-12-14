@@ -8,6 +8,9 @@ APPS = {"youtube": "x", "netflix": "y"}
 @pytest.mark.parametrize("text,want", [
     ("start from the beginning", {"action": "restart"}),
     ("restart", {"action": "restart"}),
+    ("Start from beginning.", {"action": "restart"}),
+    ("Fast forward 30 minutes.", {"action": "seek", "seconds": 1800}),
+    ("Go to 30 minute.", {"action": "seek_to", "seconds": 1800}),
     ("play it from the start", {"action": "restart"}),
     ("skip forward 10 minutes", {"action": "seek", "seconds": 600}),
     ("rewind 30 seconds", {"action": "seek", "seconds": -30}),
