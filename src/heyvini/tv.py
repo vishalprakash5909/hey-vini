@@ -29,10 +29,10 @@ class TV:
         self.serial = f"{self.host}:{self.port}"
         self.mac, self.apps = cfg.get("mac"), cfg.get("apps", {})
         # Config volumes are the numbers on the TV's own volume bar ("screen units"); Android reports ~3x that.
-        self.duck_level = self.to_android(int(cfg.get("duck_volume", 1)))
+        pass  # wake now MUTES the TV (duck_volume is no longer used)
         self.max_volume = int(cfg.get("max_volume", 20))      # screen units: voice can never set the TV louder than this
         self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
-        self._saved_volume = None
+        self._muted_by_us = False
         self._lock = threading.Lock()
 
     # -- low level -------------------------------------------------------
@@ -118,31 +118,47 @@ class TV:
         cur = self.get_volume()
         return cur is not None and abs(cur - target) <= self.VOL_STEP
 
+    def is_muted(self):
+        """STREAM_MUSIC mute state from `dumpsys audio` (the mute key is a toggle, so we must know the state)."""
+        code, out = self._adb("shell", "dumpsys", "audio", timeout=8)
+        grab = False
+        for line in out.splitlines():
+            if "STREAM_MUSIC:" in line and "aliased" not in line:
+                grab = True
+            elif grab and "Muted:" in line and "Internally" not in line:
+                return "true" in line.lower()
+        return None
+
     def duck(self):
-        """Lower the TV while Vini listens; remember the level so restore() can undo it."""
+        """Wake: mute the TV instantly (one key press) so Vini can hear. restore() un-mutes. Much faster than
+        stepping the volume down, which took several seconds."""
         with self._lock:
-            if self._saved_volume is not None or not self.reachable():
+            if self._muted_by_us or not self.reachable():
                 return
-            v = self.get_volume()
-            if v is not None and v > self.duck_level:
-                self._saved_volume = v
-                self.set_volume(self.duck_level)
-                self._ducked_to = self.get_volume()
+            if self.is_muted():                 # already muted by Vi: leave it alone
+                return
+            self.press("mute")
+            self._muted_by_us = True
 
     def join_duck(self):
         with self._lock:      # waits for a running duck() to finish before commands/restore
             pass
 
     def restore(self):
-        if self._saved_volume is not None:
-            cur = self.get_volume()
-            # If someone changed the volume meanwhile (remote, TV buttons), keep their choice.
-            if cur is None or getattr(self, "_ducked_to", None) is None or abs(cur - self._ducked_to) <= 1:
-                self.set_volume(self._saved_volume)
-            self._saved_volume = None
+        """Un-mute, but only if WE muted it and it is still muted (if Vi un-muted or changed volume, keep that)."""
+        with self._lock:
+            if self._muted_by_us:
+                self._muted_by_us = False
+                # the TV reports the mute a moment late (measured ~0.5-1 s): poll briefly before concluding
+                # that someone else already un-muted it.
+                for _ in range(6):
+                    if self.is_muted():
+                        self.press("mute")
+                        return
+                    self.sleep(0.25)
 
     def forget_saved_volume(self):
-        self._saved_volume = None
+        self._muted_by_us = False
 
     def foreground_app(self):
         """Package in focus on the TV (read back through ADB, so Vini can tell whether a command worked)."""
@@ -181,6 +197,9 @@ class TV:
             return "I couldn't wake the TV. It may be in deep standby, please use the remote."
         if not self.ensure():
             return "I can't reach the TV. Is it on, and is debugging enabled?"
+        if a not in ("mute", "unmute"):
+            self.join_duck()
+            self.restore()                  # "unmute it and perform the action"
         if a == "power_off":
             self.forget_saved_volume()
             return "Turning the TV off." if self.key("power_off") else "That didn't work."
@@ -220,8 +239,11 @@ class TV:
                 return f"Volume {want}."
             return f"Volume is {shown}, the closest I can get to {want}."
         if a in ("mute", "unmute"):
-            self.forget_saved_volume()
-            self.key("mute")
+            self.join_duck()
+            self._muted_by_us = False
+            muted = self.is_muted()
+            if (a == "mute") != bool(muted):
+                self.key("mute")
             return "Muted." if a == "mute" else "Unmuted."
         if a == "select":
             return "Selecting." if self.key("select") else "That didn't work."

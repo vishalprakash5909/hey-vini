@@ -23,7 +23,6 @@ vocab = ["Darshan Raval", "Arijit Singh", "Netflix", "YouTube", "Crunchyroll", "
 host = "192.168.1.50"    # only this host is ever contacted
 adb_port = 5555
 mac = "00:00:00:00:00:00" # for Wake-on-LAN
-duck_volume = 1           # TV volume bar number while Vini listens
 max_volume = 20           # TV volume bar number: voice can never set the TV louder than this
 apps = { youtube = "com.google.android.youtube.tv", netflix = "com.netflix.ninja", prime = "com.amazon.amazonvideo.livingroom", hotstar = "in.startv.hotstar", spotify = "com.spotify.tv.android", crunchyroll = "com.crunchyroll.crunchyroid", jiotv = "com.jio.media.jiotvplus", sonyliv = "com.sonyliv", sunnxt = "com.suntv.sunnxt", zee5 = "com.graymatrix.did", appletv = "com.apple.atve.androidtv.appletv", plex = "com.plexapp.android", mxplayer = "com.mxtech.videoplayer.television" }
 

@@ -23,7 +23,7 @@ def test_wake(text, woke, rest):
 
 class Fake:
     def __init__(self, vol=12, state="device"):
-        self.calls, self.vol, self.state = [], vol, state
+        self.calls, self.vol, self.state, self.muted = [], vol, state, False
 
     def __call__(self, argv, timeout=10):
         self.calls.append(argv)
@@ -32,6 +32,8 @@ class Fake:
             return 0, self.state
         if "--get" in a:
             return 0, f"Volume is {self.vol}"
+        if "dumpsys" in a and "audio" in a:
+            return 0, "- STREAM_MUSIC:\n   Muted: %s\n   Muted Internally: false" % ("true" if self.muted else "false")
         if "dumpsys" in a:
             return 0, "  mCurrentFocus=Window{abc u0 %s/com.x.Main}" % getattr(self, "fg", "com.google.android.apps.tv.launcherx")
         if "monkey" in a and "LAUNCHER" in a and "LEANBACK" not in a and "leanbackonly" in a:
@@ -40,6 +42,8 @@ class Fake:
             self.fg = argv[argv.index("-p") + 1]
         if "keyevent" in a:      # the real TV ignores `--set`; volume keys move it by 3
             for code in argv[argv.index("keyevent") + 1:]:
+                if code == "164":
+                    self.muted = not self.muted
                 self.vol += 3 if code == "24" else -3 if code == "25" else 0
         if "connect" in a and "-s" not in argv:
             return 0, "connected to x"
@@ -73,16 +77,37 @@ def test_search_is_single_quoted_and_encoded():
     assert not any(ch in inner[len("https://www.youtube.com/results?search_query="):] for ch in " &;'\"`$")
 
 
-def test_duck_and_restore():
+def test_wake_mutes_and_command_unmutes_before_acting():
     f = Fake(vol=12); t = tv(f)
-    t.duck(); assert f.vol == 3
-    t.restore(); assert f.vol == 12  # 12 -> 3 -> 12 via keys
+    t.duck(); assert f.muted
+    t.execute({"action": "volume_up", "steps": 1})
+    assert not f.muted and f.vol == 15          # un-muted, then the action ran
 
 
-def test_volume_command_cancels_restore():
-    f = Fake(vol=12); t = tv(f)
+def test_restore_unmutes_if_no_command():
+    f = Fake(); t = tv(f)
+    t.duck(); assert f.muted
+    t.restore(); assert not f.muted
+
+
+def test_already_muted_tv_is_left_muted():
+    f = Fake(); f.muted = True; t = tv(f)
     t.duck(); t.execute({"action": "volume_up", "steps": 1}); t.restore()
-    assert f.vol == 6          # ducked to 3, user pressed up once: the restore must not overwrite it
+    assert f.muted
+
+
+def test_user_unmute_while_listening_is_respected():
+    f = Fake(); t = tv(f)
+    t.duck(); f.muted = False          # Vi un-mutes with the remote
+    t.restore()
+    assert not f.muted                 # no second toggle (which would mute it again)
+
+
+def test_mute_and_unmute_commands_follow_the_real_state():
+    f = Fake(); t = tv(f)
+    t.execute({"action": "mute"}); assert f.muted
+    t.execute({"action": "mute"}); assert f.muted
+    t.execute({"action": "unmute"}); assert not f.muted
 
 
 def test_unreachable_tv_message_and_no_command():
@@ -140,13 +165,6 @@ def test_bar_number_conversion():
     f = Fake(vol=5); t = tv(f)
     assert t.execute({"action": "volume_set", "level": 6}) == "Volume 6."
     assert t.to_screen(f.vol) == 6
-
-
-def test_restore_respects_manual_change_made_while_ducked():
-    f = Fake(vol=12); t = tv(f)
-    t.duck(); f.vol += 9          # Vi uses the physical remote meanwhile
-    t.restore()
-    assert f.vol == 3 + 9
 
 
 def test_leanback_only_app_falls_back():
