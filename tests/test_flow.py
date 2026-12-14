@@ -82,3 +82,16 @@ def test_rate_limit_allows_normal_chaining():
     segs = iter(["a"] * 25 + [None])
     v.on_segment("seg", lambda t: next(segs))
     assert "Slow down a little." not in spoken
+
+
+def test_ambient_playback_commands_work_without_wake_word():
+    v, spoken, f = make(["start from beginning"])
+    assert v.on_segment("seg", lambda t: None) and spoken        # restart ran (answered), no wake word needed
+    v2, spoken2, f2 = make(["go to 30 minutes"])
+    assert v2.on_segment("seg", lambda t: None) and spoken2
+
+
+def test_other_commands_still_need_wake_word():
+    for t in ("volume up", "turn off the tv", "pause", "open netflix"):
+        v, spoken, f = make([t])
+        assert not v.on_segment("seg", lambda t: None) and spoken == [], t

@@ -12,6 +12,7 @@ phrases = ["hey vini", "hey vinny", "hey winnie", "hey vinnie", "a vini", "hey v
            "ok vini", "okay vini", "hi vini", "hello vini", "yo vini", "vini", "vinny"]   # any of these wakes Vini; remove "vini" alone if TV dialogue triggers it
 engine = "whisper"        # "openwakeword" is planned for phase 2
 command_window_s = 10
+ambient_actions = ["restart", "seek", "seek_to"]   # work without "Hey Vini"
 followup_s = 30           # after a command, keep listening this long without "Hey Vini"; each command restarts it
 
 [stt]

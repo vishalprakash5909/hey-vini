@@ -109,12 +109,21 @@ class Vini:
         heard = self.transcribe(seg)
         self.dbg("segment", heard)
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
+        ambient = False
         if not woke:
-            return False
-        log("wake")
-        self.sound("wake")                          # tells you right away that Vini is listening
+            # Playback commands that TV dialogue almost never contains work without "Hey Vini" (Vi, 2026-12-15).
+            allowed = set(self.cfg["wake"].get("ambient_actions", ["restart", "seek", "seek_to"]))
+            it = intents.parse_rules(heard, self.apps) if heard.strip() else None
+            if not it or it.get("action") not in allowed:
+                return False
+            ambient, rest = True, heard
+            log("ambient command")
+        else:
+            log("wake")
+            self.sound("wake")                      # tells you right away that Vini is listening
         try:
-            threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
+            if not ambient:
+                threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
             if not rest.strip():
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
