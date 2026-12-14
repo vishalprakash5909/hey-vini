@@ -179,3 +179,17 @@ def test_when_claude_is_unavailable_it_falls_back_to_google_tv_search():
     t.apps = {"netflix": "com.netflix.ninja"}
     t.agent = lambda goal, query: None
     assert t.execute({"action": "play_title", "title": "dune", "provider": "netflix"}) == "Playing dune on Netflix."
+
+
+def test_next_episode_checks_the_position_reset():
+    t, f = tv([])
+    t.ui_nodes = lambda: [{"text": "", "desc": "Next Episode", "cls": "View", "box": (1734, 76, 1782, 124), "click": False, "focusable": False}]
+    pos = iter([("PLAYING", 539.0, 1.0), ("PLAYING", 3.0, 1.0)])
+    t.playback = lambda: next(pos)
+    assert t.next_episode() == "Playing the next episode."
+    t2, f2 = tv([])
+    t2.ui_nodes = t.ui_nodes
+    pos2 = iter([("PLAYING", 539.0, 1.0), ("PAUSED", 539.3, 0.0)])
+    t2.playback = lambda: next(pos2)
+    assert "didn't change" in t2.next_episode()
+    assert any("126" in " ".join(c) for c in f2.calls)       # it pressed play again to undo the pause

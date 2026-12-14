@@ -425,6 +425,27 @@ class TV:
         rx = re.compile(pattern, re.I)
         return next((n for n in nodes if rx.search(n["text"] or n["desc"]) and (cls is None or n["cls"].endswith(cls))), None)
 
+    def next_episode(self):
+        """Fast path for apps whose player exposes a 'Next Episode' button (Crunchyroll). None = not possible here.
+        Verified by the playback position: a new episode starts near 0."""
+        before = self.playback()
+        self.key("select")                      # shows the player controls (and may pause)
+        self._nap(1.0)
+        nodes = self.ui_nodes()
+        node = self._find(nodes, r"Next Episode")
+        if node is None:
+            return None
+        self.tap_box(self.button_for(node, nodes))
+        self._nap(4.0)
+        after = self.playback()
+        if before and after and after[1] < before[1] - 30:
+            if after[0] == "PAUSED":
+                self.key("play")
+            return "Playing the next episode."
+        if after and after[0] == "PAUSED":
+            self.key("play")                    # undo the pause my select caused
+        return "I pressed Next Episode, but it didn't change. This may be the latest episode available."
+
     def button_for(self, label_node, nodes):
         """The smallest clickable/focusable node around a text label (the real button), else the label itself."""
         lx, ly = (label_node["box"][0] + label_node["box"][2]) // 2, (label_node["box"][1] + label_node["box"][3]) // 2

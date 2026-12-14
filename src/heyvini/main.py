@@ -163,6 +163,14 @@ class Vini:
         return said
 
     def run_screen(self, it):
+        if it.get("fast") == "next":                 # exposed Next Episode button: no need to ask Claude
+            self.tv.cancel.clear()
+            try:
+                quick = self.tv.next_episode()
+            except Exception as e:
+                quick = None
+            if quick:
+                return quick
         self.get_screen()
         self.tv.cancel.clear()
         try:

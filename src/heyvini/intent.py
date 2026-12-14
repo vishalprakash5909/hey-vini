@@ -96,7 +96,7 @@ def _n(tok):
 def parse_series(raw):
     """Series navigation (Vi: "how do I navigate what season and episode"): next/previous episode, episode N, season N."""
     if re.fullmatch(r"(?:play |go to |watch |skip to |put on )?(?:the )?next (?:episode|ep|one)(?: please)?", raw):
-        return ("Go to the NEXT episode of the series that is playing: show the player controls (press select once if none are visible), "
+        return ("NEXT: Go to the NEXT episode of the series that is playing: show the player controls (press select once if none are visible), "
                 "then press the Next Episode button. Stop when the next episode has started.")
     if re.fullmatch(r"(?:play |go to |watch |go back to )?(?:the )?(?:previous|last|prior|earlier) (?:episode|ep)(?: please)?", raw):
         return ("Go to the PREVIOUS episode of the series that is playing: open the series episode list from the player controls or the "
@@ -183,7 +183,7 @@ def parse_rules(text, apps):
         return seek
     series = parse_series(raw)
     if series:
-        return {"action": "screen_task", "goal": series}
+        return {"action": "screen_task", "goal": series, **({"fast": "next"} if series.startswith("NEXT:") else {})}
     if re.fullmatch(r"(?:press |hit )?(?:backspace|delete|delete that|erase|clear)(?: (\w+))?(?: letters?| characters?)?", raw):
         n = _number(raw) or 1
         return {"action": "backspace", "steps": max(1, min(40, n))}
@@ -313,7 +313,7 @@ def validate(intent, apps):
         return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {}), **({"provider": prov} if prov else {})} if t else None
     if a == "screen_task":
         g = clean_typed(str(intent.get("goal", "")))[:200]
-        return {"action": a, "goal": g, **({"ask": True} if intent.get("ask") else {})} if g else None
+        return {"action": a, "goal": g, **({"ask": True} if intent.get("ask") else {}), **({"fast": "next"} if intent.get("fast") == "next" else {})} if g else None
     if a == "restart":
         return {"action": a}
     if a in ("seek", "seek_to"):
