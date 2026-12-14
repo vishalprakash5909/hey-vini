@@ -32,6 +32,10 @@ class Fake:
             return 0, self.state
         if "--get" in a:
             return 0, f"Volume is {self.vol}"
+        if "dumpsys" in a:
+            return 0, "  mCurrentFocus=Window{abc u0 %s/com.x.Main}" % getattr(self, "fg", "com.google.android.apps.tv.launcherx")
+        if "monkey" in a or " am " in " " + a + " ":
+            self.fg = argv[argv.index("-p") + 1]
         if "keyevent" in a:      # the real TV ignores `--set`; volume keys move it by 3
             for code in argv[argv.index("keyevent") + 1:]:
                 self.vol += 3 if code == "24" else -3 if code == "25" else 0
@@ -112,3 +116,17 @@ def test_voice_volume_capped():
     f = Fake(); t = tv(f)
     t.execute({"action": "volume_set", "level": 100})
     assert f.vol <= 60 + 3 and f.vol >= 57
+
+
+def test_open_app_verified_and_failure_reported():
+    f = Fake(); t = tv(f)
+    assert t.execute({"action": "open_app", "app": "netflix"}) == "Opening netflix."
+    f2 = Fake(); t2 = tv(f2)
+    f2.fg = "x"
+    orig = f2.__call__
+    def never_opens(argv, timeout=10):
+        r = orig(argv, timeout)
+        if "-p" in argv and ("monkey" in argv): f2.fg = "com.other"
+        return r
+    t2 = TV(CFG, runner=never_opens, sleeper=lambda s: None, log=lambda m: None)
+    assert "doesn't look open" in t2.execute({"action": "open_app", "app": "netflix"})

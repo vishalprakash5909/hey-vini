@@ -130,6 +130,24 @@ class TV:
     def forget_saved_volume(self):
         self._saved_volume = None
 
+    def foreground_app(self):
+        """Package in focus on the TV (read back through ADB, so Vini can tell whether a command worked)."""
+        code, out = self._adb("shell", "dumpsys", "window", timeout=8)
+        for line in out.splitlines():
+            if "mCurrentFocus" in line and "/" in line:
+                tok = line.split()[-1].rstrip("}")
+                return tok.split("/")[0]
+        return None
+
+    def _opened(self, pkg, tries=4):
+        if self.dry:
+            return True
+        for _ in range(tries):
+            self.sleep(0.7)
+            if self.foreground_app() == pkg:
+                return True
+        return False
+
     # -- intents ---------------------------------------------------------
     def execute(self, intent):
         """Run an intent. Returns the sentence Vini should say."""
@@ -155,14 +173,18 @@ class TV:
         if a == "open_app":
             pkg = self.apps[intent["app"]]
             ok = self._adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")[0] == 0
-            return f"Opening {intent['app']}." if ok else f"I couldn't open {intent['app']}."
+            if not ok:
+                return f"I couldn't open {intent['app']}."
+            return f"Opening {intent['app']}." if self._opened(pkg) else f"I sent the command, but {intent['app']} doesn't look open."
         if a == "search":
             url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(intent["query"])
             # adb joins args and the TV's shell re-parses them: the URL is percent-encoded (no quotes, & or spaces
             # survive) and single-quoted as one word.
             pkg = self.apps.get("youtube", "com.google.android.youtube.tv")
             ok = self._adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-p", pkg, "-d", f"'{url}'")[0] == 0
-            return f"Searching YouTube for {intent['query']}." if ok else "The search didn't work."
+            if not ok:
+                return "The search didn't work."
+            return f"Searching YouTube for {intent['query']}." if self._opened(pkg) else "I sent the search, but YouTube doesn't look open."
         if a in ("volume_up", "volume_down"):
             self.forget_saved_volume()
             self.press(a, intent.get("steps", 1))
