@@ -1,0 +1,43 @@
+# App template. Create a new app with: /mnt/vol1/scripts/new-app.sh <port> <name>
+# Code lives in src/; all persistent data is bind-mounted from the drive.
+# Docker paths use ${VOL1} (=/Volumes/Expansion, set in .env), NOT /mnt/vol1:
+# OrbStack's Linux VM has its own /mnt, so /mnt/vol1 would silently write inside the VM.
+name: ${APP_NAME}
+
+services:
+  app:
+    image: node:22-alpine            # swap for python:3.13-slim, or use "build: ./src" with a Dockerfile
+    container_name: ${APP_NAME}
+    working_dir: /app
+    command: sh -c "npm ci && npm start"
+    restart: unless-stopped
+    logging:                         # container stdout/stderr, rotated by Docker
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    env_file: .env
+    environment:
+      PORT: ${PORT}
+    ports:
+      - "127.0.0.1:${PORT}:${PORT}"   # localhost only: reached from outside via the Cloudflare tunnel
+    volumes:
+      - ${VOL1}/apps/${PORT}-${APP_NAME}/src:/app
+      - ${VOL1}/media/uploads/${APP_NAME}:/data/uploads
+      - ${VOL1}/logs/apps/${APP_NAME}:/var/log/app          # app.log, error.log
+      - ${VOL1}/logs/access/${APP_NAME}:/var/log/access     # HTTP access log
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Uncomment if the app needs its own Postgres. Data stays on the drive.
+  # db:
+  #   image: postgres:17-alpine
+  #   container_name: ${APP_NAME}-db
+  #   restart: unless-stopped
+  #   env_file: .env
+  #   volumes:
+  #     - ${VOL1}/databases/postgres/${APP_NAME}:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+  #     interval: 30s

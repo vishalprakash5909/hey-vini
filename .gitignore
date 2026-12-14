@@ -1,0 +1,57 @@
+# Managed by scripts/github (public-repo safety net). Add app-specific lines BELOW the marker, never remove these.
+# --- secrets / env ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+*.token
+vault/
+.vault*
+service-token*
+users.yaml
+# --- data / databases / dumps ---
+/data/
+/databases/
+/backups/
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.rdb
+*.parquet
+*.pkl
+*.joblib
+*.csv.gz
+# --- media / personal files ---
+/media/
+/uploads/
+*.heic
+*.mov
+*.mp4
+*.mkv
+*.raw
+*.cr2
+*.nef
+# --- logs / runtime ---
+/logs/
+*.log
+.claude/
+.remember/
+.DS_Store
+# --- build / deps ---
+node_modules/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# --- app-specific below ---
