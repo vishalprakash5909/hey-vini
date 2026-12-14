@@ -130,3 +130,12 @@ def test_cancel_word_interrupts_running_background_action():
 def test_cancel_word_ignored_when_nothing_is_running():
     v, spoken, f = make(["cancel"])
     assert not v.on_segment("seg", lambda t: None) and spoken == []
+
+
+def test_own_voice_is_ignored():
+    v, spoken, f = make(["Looking for solo leveling.", "Opening netflix."])
+    v.speak("Looking for solo leveling.")
+    v.speak("Opening netflix.")
+    assert not v.on_segment("seg", lambda t: None) and not v.on_segment("seg", lambda t: None)
+    v2, sp, f2 = make(["open netflix"])
+    assert v2.on_segment("seg", lambda t: None) is False       # no wake word, not ambient: ignored for the usual reason

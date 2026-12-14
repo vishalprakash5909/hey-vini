@@ -28,7 +28,13 @@ class Vini:
         self.tv = TV(cfg["tv"], dry_run=dry_run, log=log)
         self.apps = self.tv.apps            # one shared dict: the sync thread adds apps found on the TV
         self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
-        self.speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
+        raw_speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
+        self.said = deque(maxlen=12)            # what Vini said recently, to ignore its own voice picked up by the mic
+
+        def speak_and_remember(t):
+            self.said.append((time.time(), re.sub(r"[^a-z0-9 ]", "", t.lower()).strip()))
+            return raw_speak(t)
+        self.speak = speak_and_remember
         self.recent = deque(maxlen=64)
         self.background = not dry_run          # slow actions (play <title>) run in a thread so "cancel" can interrupt
         self.bg = None
@@ -148,6 +154,16 @@ class Vini:
         finally:
             (config.APP_DIR / "state" / "screen" / "screen.png").unlink(missing_ok=True)   # don't keep pictures of the TV
 
+    def is_own_voice(self, text):
+        """True if the mic just heard Vini itself ("Looking for solo leveling." / "Playing X on Crunchyroll.")."""
+        import difflib
+        t = re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
+        if len(t) < 6:
+            return False
+        now = time.time()
+        return any(now - ts < 40 and (t == w or (len(w) > 6 and difflib.SequenceMatcher(None, t, w).ratio() > 0.8))
+                   for ts, w in self.said)
+
     def maybe_cancel(self, text):
         """While a slow action runs, 'cancel' / 'stop' / 'never mind' / 'not that' abandons it right away."""
         if not (self.bg and self.bg.is_alive()) or not text.strip() or len(text.split()) > 6:
@@ -163,6 +179,8 @@ class Vini:
         """next_segment(timeout_s) -> audio or None; used to wait for the command after the wake phrase."""
         heard = self.transcribe(seg)
         self.dbg("segment", heard)
+        if self.is_own_voice(heard):
+            return False
         if self.maybe_cancel(heard):
             return True
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
@@ -209,6 +227,8 @@ class Vini:
                         break
                     text = self.transcribe(nxt)
                     self.dbg("followup", text)
+                    if self.is_own_voice(text):
+                        continue
                     if self.maybe_cancel(text):
                         deadline = time.time() + win
                         continue
