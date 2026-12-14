@@ -1,0 +1,135 @@
+"""Rules-first intent parser, local LLM fallback. Pure functions: easy to test.
+
+An intent is a dict {"action": str, ...args}. Allowed actions are in ACTIONS; anything else is rejected,
+so neither a rule bug nor the LLM can make the TV do something outside this list.
+"""
+import json
+import re
+import urllib.request
+
+ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
+           "mute", "unmute", "pause", "play", "home", "back", "help"}
+
+_NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+        "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+        "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+        "ninety": 90, "hundred": 100}
+
+
+def normalize(text):
+    t = text.lower().strip()
+    t = re.sub(r"[^a-z0-9 ']", " ", t)
+    t = re.sub(r"\b(please|vini|vinny|winnie|hey|ok|okay)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _number(s):
+    m = re.search(r"\b(\d{1,3})\b", s)
+    if m:
+        return int(m.group(1))
+    total, seen = 0, False
+    for w in s.split():
+        if w in _NUM:
+            total += _NUM[w]; seen = True
+    return total if seen else None
+
+
+def parse_rules(text, apps):
+    t = normalize(text)
+    if not t:
+        return None
+    # power
+    if re.search(r"\b(turn|switch|power|shut)\b.*\boff\b|\b(off|shut down|shutdown)\b.*\b(tv|television)\b|\b(tv|television) off\b|\bgo to sleep\b", t):
+        return {"action": "power_off"}
+    if re.search(r"\b(turn|switch|power)\b.*\bon\b|\b(wake up|start)\b.*\b(tv|television)\b|\b(tv|television) on\b", t) \
+            and "volume" not in t and "mute" not in t:
+        return {"action": "power_on"}
+    # search (before open-app, so "search youtube for x" is not just "open youtube")
+    m = re.search(r"\b(?:search|look up|find|play)\b (?:for )?(.+?)(?: (?:on|in) (youtube))?$", t)
+    if m and (m.group(2) or t.startswith("search")):
+        q = m.group(1).strip()
+        q = re.sub(r"^(?:youtube )?(?:for )", "", q).strip()
+        q = re.sub(r" on youtube$", "", q).strip()
+        if q and q not in ("youtube",):
+            return {"action": "search", "app": "youtube", "query": q}
+    # volume
+    if re.search(r"\bunmute\b", t):
+        return {"action": "unmute"}
+    if re.search(r"\bmute\b|\bsilence\b", t):
+        return {"action": "mute"}
+    if re.search(r"\bvolume\b", t) or re.search(r"\b(louder|quieter|softer)\b", t):
+        if re.search(r"\b(set|to|at)\b", t) and _number(t) is not None and not re.search(r"\b(up|down)\b", t):
+            return {"action": "volume_set", "level": max(0, min(100, _number(t)))}
+        if re.search(r"\b(up|raise|increase|louder|higher)\b", t):
+            return {"action": "volume_up", "steps": _number(t) if _number(t) and _number(t) <= 10 else 1}
+        if re.search(r"\b(down|lower|decrease|quieter|softer|reduce)\b", t):
+            return {"action": "volume_down", "steps": _number(t) if _number(t) and _number(t) <= 10 else 1}
+        if _number(t) is not None:
+            return {"action": "volume_set", "level": max(0, min(100, _number(t)))}
+    # media
+    if re.search(r"\b(pause|stop)\b", t):
+        return {"action": "pause"}
+    if re.search(r"\b(resume|continue|play|unpause)\b$", t) or t in ("play", "resume"):
+        return {"action": "play"}
+    if re.search(r"\b(go )?home\b", t):
+        return {"action": "home"}
+    if re.search(r"\bgo back\b|^back$", t):
+        return {"action": "back"}
+    if re.search(r"\bwhat can you do\b|\bhelp\b", t):
+        return {"action": "help"}
+    # open app
+    m = re.search(r"\b(?:open|launch|start|go to|show|put on|watch)\b (?:the )?(.+)$", t)
+    if m:
+        name = m.group(1).replace(" app", "").strip()
+        alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime": "prime",
+                 "hot star": "hotstar", "disney": "hotstar", "disney plus": "hotstar"}
+        name = alias.get(name, name)
+        if name in apps:
+            return {"action": "open_app", "app": name}
+    return None
+
+
+def validate(intent, apps):
+    if not isinstance(intent, dict) or intent.get("action") not in ACTIONS:
+        return None
+    a = intent["action"]
+    if a == "open_app":
+        return intent if intent.get("app") in apps else None
+    if a == "search":
+        q = str(intent.get("query", "")).strip()[:120]
+        return {"action": "search", "app": "youtube", "query": q} if q else None
+    if a == "volume_set":
+        try:
+            return {"action": a, "level": max(0, min(100, int(intent["level"])))}
+        except (KeyError, TypeError, ValueError):
+            return None
+    if a in ("volume_up", "volume_down"):
+        try:
+            return {"action": a, "steps": max(1, min(10, int(intent.get("steps", 1))))}
+        except (TypeError, ValueError):
+            return {"action": a, "steps": 1}
+    return {"action": a}
+
+
+def parse_llm(text, apps, cfg, opener=urllib.request.urlopen):
+    """Ask the local model for ONE intent as JSON. Output is validated; anything odd returns None."""
+    if not cfg.get("enabled"):
+        return None
+    sys_prompt = ("You convert a spoken TV command into JSON. Reply with JSON only. Schema: "
+                  '{"action": one of ' + json.dumps(sorted(ACTIONS)) + ', "app": one of ' + json.dumps(sorted(apps)) +
+                  ' (for open_app), "query": text (for search), "level": 0-100 (volume_set), "steps": 1-10}. '
+                  'If the command is not about controlling the TV reply {"action":"none"}.')
+    body = json.dumps({"model": cfg["model"], "stream": False, "think": False, "format": "json",
+                       "options": {"temperature": 0},
+                       "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text[:300]}]}).encode()
+    req = urllib.request.Request(cfg["url"], data=body, headers={"Content-Type": "application/json"})
+    try:
+        with opener(req, timeout=20) as r:
+            msg = json.load(r)["message"]["content"]
+        return validate(json.loads(msg), apps)
+    except Exception:
+        return None
+
+
+def parse(text, apps, llm_cfg=None, opener=urllib.request.urlopen):
+    return parse_rules(text, apps) or (parse_llm(text, apps, llm_cfg, opener) if llm_cfg else None)

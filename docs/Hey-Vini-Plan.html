@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Hey Vini: Plan, Architecture and Flow</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1c2330;font-size:10.4pt;line-height:1.5;margin:0}
+h1{font-size:24pt;color:#12399b;margin:0 0 4px}
+h2{font-size:14pt;color:#12399b;margin:26px 0 8px;padding-bottom:4px;border-bottom:2px solid #dfe6f5;page-break-after:avoid}
+h3{font-size:11pt;margin:14px 0 4px;page-break-after:avoid}
+p{margin:6px 0}
+.sub{color:#6b7587;font-size:9.6pt;margin-bottom:12px}
+.goal{background:#eef3fc;border-left:4px solid #12399b;padding:9px 12px;margin:10px 0;border-radius:2px}
+.warn{background:#fff6e5;border-left:4px solid #d98a00;padding:9px 12px;margin:10px 0;border-radius:2px}
+.ok{background:#eaf7ef;border-left:4px solid #2a9456;padding:9px 12px;margin:10px 0;border-radius:2px}
+ul{margin:6px 0 6px 18px;padding:0} li{margin:2px 0}
+ol{margin:6px 0 6px 20px;padding:0} ol li{margin:4px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.4pt}
+tr{page-break-inside:avoid}
+th{background:#f3f6fb;text-align:left;font-weight:600}
+th,td{border:1px solid #dfe6f5;padding:5px 8px;vertical-align:top}
+code,.m{font-family:Menlo,Consolas,monospace;font-size:8.8pt;background:#f3f5f9;padding:0 3px;border-radius:3px}
+pre{font-family:Menlo,Consolas,monospace;font-size:8.4pt;background:#f3f5f9;padding:8px 10px;border-radius:4px;white-space:pre-wrap;margin:6px 0;page-break-inside:avoid}
+.pb{page-break-before:always}
+svg text{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+</style></head><body>
+
+<h1>Hey Vini</h1>
+<div class="sub">Voice control for the living-room TV (TCL C72K, Google TV, "Living Room TV 2"). Plan written 2026-12-15. Port 8325 (local service, no web page, nothing exposed to the internet). Zero spend: every part is free and runs on this Mac.</div>
+
+<div class="goal">Goal: say "Hey Vini" near the Mac, then a command such as "turn off the TV", "open YouTube", "search YouTube for cricket highlights", "volume up" or "pause". Vini answers out loud and the TV obeys. Phase 1 listens through the built-in Mac microphone; later a Bluetooth/USB speakerphone is swapped in by changing one line of config, with no code change.</div>
+
+<h2>1. What I found on this Mac (checked, not assumed)</h2>
+<table>
+<tr><th style="width:30%">Item</th><th>Finding</th></tr>
+<tr><td>Hardware</td><td>MacBook Air, Apple M5, 16 GB. Built-in "MacBook Air Microphone" is the default input device.</td></tr>
+<tr><td>Python</td><td>3.14 and 3.15 from Homebrew. I use 3.14 (stable wheels for numpy, onnxruntime, sounddevice) in a virtualenv on the drive.</td></tr>
+<tr><td>Local LLM</td><td>Ollama with <span class="m">qwen3:8b</span> (same one the Vini bubble and app-chat use). Used only as a fallback intent parser.</td></tr>
+<tr><td>Installed for this app</td><td>whisper.cpp (<span class="m">whisper-cli</span>, Metal), model <span class="m">ggml-base.en</span> (148 MB, SHA-1 verified), portaudio, Android platform-tools (<span class="m">adb</span> 1.0.41). All free, all from Homebrew / Hugging Face.</td></tr>
+<tr><td>TV on the network</td><td>Found by mDNS: "Living Room TV 2" (MAC kept in config.local.toml), Google Cast on 8009 and the Android TV remote service on 6466. ADB (port 5555) is closed, as expected until debugging is enabled. TV was awake when checked.</td></tr>
+<tr><td>Microphone permission</td><td>macOS asks once, per launching app. The first run from a terminal / launchd agent triggers the prompt on the Mac screen; Vi must click Allow (a phone session cannot click it).</td></tr>
+</table>
+
+<h2>2. How it works (flow)</h2>
+<svg viewBox="0 0 760 250" width="100%" xmlns="http://www.w3.org/2000/svg">
+<rect x="4" y="4" width="752" height="242" rx="10" fill="#fafcff" stroke="#cfd9ee"/>
+<g font-size="10.5" fill="#1c2330">
+<rect x="14" y="20" width="110" height="52" rx="8" fill="#fff" stroke="#12399b"/><text x="69" y="42" text-anchor="middle" font-weight="600">Audio input</text><text x="69" y="58" text-anchor="middle" font-size="9" fill="#6b7587">device in config.toml</text>
+<rect x="150" y="20" width="110" height="52" rx="8" fill="#fff" stroke="#12399b"/><text x="205" y="42" text-anchor="middle" font-weight="600">Voice gate</text><text x="205" y="58" text-anchor="middle" font-size="9" fill="#6b7587">energy + silence cut</text>
+<rect x="286" y="20" width="120" height="52" rx="8" fill="#fff" stroke="#12399b"/><text x="346" y="42" text-anchor="middle" font-weight="600">Wake: "Hey Vini"</text><text x="346" y="58" text-anchor="middle" font-size="9" fill="#6b7587">whisper + fuzzy match</text>
+<rect x="432" y="20" width="110" height="52" rx="8" fill="#fff" stroke="#12399b"/><text x="487" y="42" text-anchor="middle" font-weight="600">Speech to text</text><text x="487" y="58" text-anchor="middle" font-size="9" fill="#6b7587">whisper.cpp base.en</text>
+<rect x="568" y="20" width="176" height="52" rx="8" fill="#fff" stroke="#12399b"/><text x="656" y="42" text-anchor="middle" font-weight="600">Intent parser</text><text x="656" y="58" text-anchor="middle" font-size="9" fill="#6b7587">rules first, qwen3:8b fallback</text>
+<rect x="568" y="110" width="176" height="52" rx="8" fill="#fff" stroke="#2a9456"/><text x="656" y="132" text-anchor="middle" font-weight="600">TV driver (ADB)</text><text x="656" y="148" text-anchor="middle" font-size="9" fill="#6b7587">keys, apps, search, volume</text>
+<rect x="568" y="186" width="176" height="44" rx="8" fill="#fff" stroke="#2a9456"/><text x="656" y="206" text-anchor="middle" font-weight="600">Wake-on-LAN</text><text x="656" y="221" text-anchor="middle" font-size="9" fill="#6b7587">only for power on from standby</text>
+<rect x="286" y="110" width="140" height="52" rx="8" fill="#fff" stroke="#d98a00"/><text x="356" y="132" text-anchor="middle" font-weight="600">Duck TV volume</text><text x="356" y="148" text-anchor="middle" font-size="9" fill="#6b7587">on wake, restore after</text>
+<rect x="150" y="110" width="110" height="52" rx="8" fill="#fff" stroke="#6b7587"/><text x="205" y="132" text-anchor="middle" font-weight="600">Spoken reply</text><text x="205" y="148" text-anchor="middle" font-size="9" fill="#6b7587">macOS say, local</text>
+<rect x="14" y="110" width="110" height="52" rx="8" fill="#fff" stroke="#6b7587"/><text x="69" y="132" text-anchor="middle" font-weight="600">Heartbeat + log</text><text x="69" y="148" text-anchor="middle" font-size="9" fill="#6b7587">no audio, no text kept</text>
+</g>
+<g stroke="#12399b" stroke-width="1.4" fill="none">
+<path d="M124 46h26M260 46h26M406 46h26M542 46h26"/><path d="M656 72v38M656 162v24M346 72v38M300 136h-40" stroke="#6b7587"/>
+</g>
+<text x="20" y="210" font-size="9.5" fill="#6b7587">Audio never leaves the Mac and is never written to disk (only the text of the command is used, and the log keeps the action, not the words).</text>
+</svg>
+
+<h3>One command, step by step</h3>
+<ol>
+<li>The Mac mic is read continuously in 30 ms blocks. A cheap energy gate finds speech and cuts it at about 0.6 s of silence (max 6 s).</li>
+<li>Each speech segment goes to whisper.cpp. If the text fuzzy-matches "hey vini" (also hears "hey vinny", "hey winnie", "a vini"...), Vini wakes. A command spoken in the same breath ("Hey Vini, volume up") is used straight away.</li>
+<li>On wake: TV volume is ducked to a low level by ADB so Vini can hear, and a short chime/"Yes?" is spoken.</li>
+<li>The next speech segment is transcribed and sent to the intent parser: regular expressions first (fast, free, predictable), then qwen3:8b with a strict JSON schema only if no rule matched.</li>
+<li>The intent runs on the TV, volume is restored (or kept, if the command changed it), and Vini says what it did ("TV is off", "Opening YouTube").</li>
+</ol>
+
+<h2>3. Commands in phase 1</h2>
+<table>
+<tr><th style="width:26%">Say</th><th>What happens</th></tr>
+<tr><td>"turn on the TV" / "wake up the TV"</td><td>ADB wake key; if ADB is unreachable (standby), Wake-on-LAN magic packet, then retry ADB. See section 4.</td></tr>
+<tr><td>"turn off the TV"</td><td>ADB sleep key (TV goes to standby).</td></tr>
+<tr><td>"open YouTube" / "open Netflix"</td><td>Launches the app (<span class="m">com.google.android.youtube.tv</span>, <span class="m">com.netflix.ninja</span>); more apps are one line each in <span class="m">config.toml</span>.</td></tr>
+<tr><td>"search YouTube for ..." / "play ... on YouTube"</td><td>YouTube search deep link with the spoken text (URL-encoded, never shell-interpreted).</td></tr>
+<tr><td>"volume up / down", "set volume to 20", "mute", "unmute"</td><td>ADB volume keys and <span class="m">cmd media_session volume</span>.</td></tr>
+<tr><td>"pause", "play", "resume"</td><td>Media play/pause key.</td></tr>
+<tr><td>"go home", "go back"</td><td>Home / back keys.</td></tr>
+<tr><td>"what can you do"</td><td>Spoken list of commands. Anything else: "Sorry, I didn't get that." (nothing is executed on a guess).</td></tr>
+</table>
+
+<h2>4. Power on and off: honest viability</h2>
+<div class="warn"><b>Power off is reliable</b> (ADB sleep key or the remote service). <b>Power on from standby is NOT guaranteed</b> on this TV and I will not claim it works until it is tested with the TV actually in standby:
+<ul>
+<li><b>ADB over network needs the TV awake.</b> Most Google TVs stop answering on port 5555 in deep standby.</li>
+<li><b>Wake-on-LAN</b> works on many TCL/Google TVs only if "Wake on LAN / Wake on Wi-Fi" (or "Network standby") is enabled in Settings, and on Wi-Fi it works less often than on Ethernet. The magic packet is sent to the TV's MAC; the Mac is on the same LAN (home network), so it is possible. Result unknown until tested.</li>
+<li><b>HDMI-CEC</b> is the third path (another CEC device wakes the TV), but the Mac has no HDMI-CEC output to this TV, so it is not usable here. A cheap USB-CEC adapter would be a paid purchase, so it is not part of the plan.</li>
+<li><b>Fallback:</b> the Android TV remote service (port 6466, found on the network) can send power key presses after a one-time pairing code shown on the TV screen. It has the same limit: the TV must be awake or answer to WoL.</li>
+</ul>
+Test plan once Vi has done the TV steps: (1) TV off with the voice command, wait 2 min, then WoL from the Mac; (2) wait 30 min and retry (deep standby); (3) record the result in STATE.md. If it fails, "turn on" will say so honestly and suggest the physical remote.</div>
+
+<h2>5. Wake word: what is realistic and free</h2>
+<table>
+<tr><th style="width:26%">Option</th><th>Notes</th></tr>
+<tr><td><b>Phase 1 (built now): speech-gate + whisper</b></td><td>Always-on local speech detection, whisper.cpp transcribes only short segments that contain speech, and a fuzzy matcher looks for "hey vini". No training needed, works today, free. Costs some CPU only while someone is talking; whisper base.en runs a 2 s clip in well under a second on the M5 with Metal.</td></tr>
+<tr><td>Phase 2 (optional): custom openWakeWord model</td><td>openWakeWord (installed in the venv) has no pretrained "Hey Vini". Training one uses its free synthetic-speech notebook (a few hours, needs a GPU runtime, free tier may do) and produces a tiny <span class="m">.onnx</span> that is much lighter and more robust than the whisper method. Plan: train once, drop the file in <span class="m">models/</span>, set <span class="m">wake.engine = "openwakeword"</span>.</td></tr>
+<tr><td>Not used</td><td>Porcupine (needs an account/access key and limits custom words), any cloud STT.</td></tr>
+</table>
+<div class="warn"><b>Loud TV audio drowns the wake word.</b> The built-in Mac mic hears the TV speakers too. Mitigations in the plan: (a) the quiet-TV case works as is; (b) a loud TV is the hard case: for phase 1 speak close to the Mac, or lower the TV a little; (c) phase 2 with a Bluetooth/USB speakerphone with echo cancellation (e.g. Anker PowerConf S3) is the real fix; (d) when Vini does hear the wake word the TV is ducked immediately, so the <i>command</i> after it is always heard clearly. Whisper is also run only on segments that are loud enough relative to the running noise floor, so a steady TV doesn't make it transcribe non-stop; talk-heavy TV audio (news) can still cause false wakes, which is why a wake must match "hey vini" and a command must match a known intent (no guess executes).</div>
+
+<h2>6. Audio input swap (Bluetooth later)</h2>
+<p><span class="m">config.toml</span> has <span class="m">[audio] input_device = "MacBook Air Microphone"</span>. It is matched by name (substring, case-insensitive) with <span class="m">sounddevice</span>. When the speakerphone arrives: pair it in macOS, run <span class="m">bin/heyvini devices</span> to see the exact name, change that one line, restart the agent. If the named device is missing at start, Vini falls back to the system default and logs a warning (so a flat battery never kills the service). Reply speech output device is likewise configurable (<span class="m">audio.output_device</span>, default system output).</p>
+
+<h2>7. Security and privacy</h2>
+<ul>
+<li><b>No secrets.</b> The app has none: ADB needs no password, only an on-TV approval of this Mac's key. Nothing in the vault is used.</li>
+<li><b>ADB restricted to this Mac.</b> The TV only accepts ADB from keys it has approved; Vi approves this Mac's key once ("Always allow from this computer"). ADB over network is open to any host on the LAN until the key prompt, so: approve only this Mac, and keep the Wi-Fi router's guest/IoT isolation as is. Our code talks only to the single TV IP in config and refuses any other host.</li>
+<li><b>To disable ADB:</b> TV Settings > System > Developer options > turn off "USB debugging" / "Network debugging" (or turn Developer options off). To revoke this Mac only: Developer options > "Revoke USB debugging authorizations". On the Mac: <span class="m">bin/heyvini tv-disconnect</span> runs <span class="m">adb disconnect</span> and <span class="m">adb kill-server</span>.</li>
+<li><b>Audio:</b> processed in memory, never stored, never sent anywhere. Logs keep only the action name ("tv.volume_up") and timestamps, not what was said.</li>
+<li><b>No network listener.</b> The service opens no port. Port 8325 is reserved in ports.txt only for bookkeeping (it is listed as 127.0.0.1-only/none). The only outbound calls: LAN to the TV, and 127.0.0.1:11434 (Ollama).</li>
+<li><b>No shell injection.</b> Spoken text is never passed to a shell: ADB is invoked with an argument list, search text is URL-encoded and passed as one argument.</li>
+<li><b>Safe by default:</b> unknown speech does nothing; the LLM may only return one of the known intents (validated); rate limit of 10 commands/minute.</li>
+<li><b>Repo:</b> public GitHub repo with the drive's secret scan (gitleaks) first. The TV IP/MAC are kept in a git-ignored <span class="m">config.local.toml</span>, only <span class="m">config.example.toml</span> is committed.</li>
+</ul>
+
+<h2>8. Steps that need Vi's hands</h2>
+<ol>
+<li><b>Mac:</b> the first time Vini listens, click <b>Allow</b> on the microphone prompt (System Settings > Privacy and Security > Microphone). Needs the Mac unlocked.</li>
+<li><b>TV, enable Developer options:</b> Settings > System > About > tap "Android TV OS build" 7 times.</li>
+<li><b>TV, enable debugging:</b> Settings > System > Developer options > turn on <b>USB debugging</b> and, if listed, <b>Network debugging / Wireless debugging</b> (TCL often has "ADB debugging" or "Network debugging").</li>
+<li><b>TV, network standby:</b> Settings > System > Power (or Network) > enable <b>Wake on LAN / Wake on Wi-Fi / Network standby</b> if the options exist.</li>
+<li><b>Approve ADB:</b> on the Mac run <span class="m">bin/heyvini tv-connect</span>; the TV shows "Allow USB debugging?" for this Mac. Tick "Always allow" and press OK.</li>
+<li><b>Install the agent:</b> <span class="m">bin/install-agent.sh</span> (a launchd agent, same style as the other Mac services; Claude doesn't run it for you).</li>
+</ol>
+
+<h2>9. Runtime and conventions</h2>
+<ul>
+<li>Native macOS launchd agent <span class="m">com.vol1.hey-vini</span> (must run on the Mac itself to reach the microphone, so not in Docker). Copy of code in <span class="m">~/.vol1/hey-vini</span>, venv in the app folder on the drive (rebuilt by <span class="m">bin/setup.sh</span> if the drive moves to another Mac: brew deps, venv, whisper model download, config check).</li>
+<li>Log <span class="m">~/Library/Logs/vol1/hey-vini.log</span>; heartbeat file <span class="m">logs/heartbeat/hey-vini.txt</span> touched every 30 s (plugs into the existing heartbeat scripts); an alert goes through <span class="m">monitoring/alerts/bin/alert</span> if the mic or TV link has been down for 15 minutes.</li>
+<li>Launch order: waits for the drive volume; no Docker dependency.</li>
+<li>Code layout: <span class="m">src/heyvini/</span> (config, audio, wake, stt, intent, tv, speak, main), <span class="m">tests/</span> (pytest: intent parsing, wake matching, TV command building with a fake ADB), <span class="m">bin/</span> (heyvini CLI, setup, install-agent).</li>
+</ul>
+
+<h2>10. Phases</h2>
+<table>
+<tr><th style="width:18%">Phase</th><th>Scope</th><th style="width:20%">Status</th></tr>
+<tr><td>1</td><td>Built-in Mac mic, whisper wake, rule intents, ADB driver, WoL, say replies, ducking, launchd agent, tests</td><td>Built (TV-side untested until ADB is on)</td></tr>
+<tr><td>2</td><td>Bluetooth/USB speakerphone input; optional trained openWakeWord model; WoL/standby results recorded</td><td>Later</td></tr>
+<tr><td>3 (optional, NOT built)</td><td><b>Ad-free Google TV home screen:</b> a custom launcher app installed over ADB (ADB can also disable the stock launcher's promoted rows, package <span class="m">com.google.android.apps.tv.launcherx</span> via <span class="m">pm disable-user</span>), with Claude generating a small Android TV launcher project (Kotlin) with only our app tiles. Risks: Google TV needs a launcher to stay set as Home, some TCL builds re-enable the stock one, OTA updates can undo it. Needs its own plan and Vi's yes before anything is installed on the TV.</td><td>Idea only (also parked in ideas/INBOX.md)</td></tr>
+</table>
+
+<h2>11. Risks</h2>
+<ul>
+<li>Wake false positives/negatives (mitigated above, measured with a test log in phase 2).</li>
+<li>TV not reachable in standby (section 4) and TCL firmware changes to ADB settings.</li>
+<li>Mic permission prompt can only be answered at the Mac.</li>
+<li>Whisper hears "Vini" as other words; the matcher accepts a list of variants that can be extended in config.</li>
+</ul>
+</body></html>

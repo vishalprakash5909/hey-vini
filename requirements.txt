@@ -1,0 +1,5 @@
+numpy
+sounddevice
+onnxruntime
+openwakeword
+pytest

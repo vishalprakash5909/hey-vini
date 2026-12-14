@@ -1,0 +1,149 @@
+"""TV driver over ADB. Only ever talks to the one host in config. Spoken text is passed as ONE argv element
+(never through a shell) and URL-encoded for search deep links."""
+import socket
+import subprocess
+import time
+import urllib.parse
+
+KEY = {"power_on": 224, "power_off": 223, "volume_up": 24, "volume_down": 25, "mute": 164, "play_pause": 85,
+       "pause": 127, "play": 126, "home": 3, "back": 4}
+
+
+def default_runner(argv, timeout=10):
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout or "").strip()
+
+
+def wol_packet(mac):
+    b = bytes.fromhex(mac.replace(":", "").replace("-", ""))
+    if len(b) != 6:
+        raise ValueError("bad MAC")
+    return b"\xff" * 6 + b * 16
+
+
+class TV:
+    def __init__(self, cfg, runner=default_runner, adb="adb", sleeper=time.sleep, dry_run=False, log=print):
+        self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
+        self.serial = f"{self.host}:{self.port}"
+        self.mac, self.apps = cfg.get("mac"), cfg.get("apps", {})
+        self.duck_level = int(cfg.get("duck_volume", 3))
+        self.run, self.adb, self.sleep, self.dry, self.log = runner, adb, sleeper, dry_run, log
+        self._saved_volume = None
+
+    # -- low level -------------------------------------------------------
+    def _adb(self, *args, timeout=10):
+        argv = [self.adb, "-s", self.serial, *args]
+        if self.dry:
+            self.log("DRY adb " + " ".join(args))
+            return 0, ""
+        return self.run(argv, timeout)
+
+    def connect(self):
+        if self.dry:
+            return True
+        code, out = self.run([self.adb, "connect", self.serial], 10)
+        return code == 0 and ("connected" in out) and "unable" not in out and "failed" not in out
+
+    def reachable(self):
+        if self.dry:
+            return True
+        code, out = self._adb("get-state", timeout=5)
+        return code == 0 and out.strip() == "device"
+
+    def ensure(self):
+        return self.reachable() or (self.connect() and self.reachable())
+
+    def key(self, name):
+        return self._adb("shell", "input", "keyevent", str(KEY[name]))[0] == 0
+
+    def send_wol(self):
+        if not self.mac:
+            return False
+        if self.dry:
+            self.log("DRY wol " + self.mac)
+            return True
+        pkt = wol_packet(self.mac)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for _ in range(3):
+            s.sendto(pkt, ("255.255.255.255", 9))
+        s.close()
+        return True
+
+    # -- volume ----------------------------------------------------------
+    def get_volume(self):
+        code, out = self._adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get")
+        for tok in out.replace(":", " ").split():
+            if tok.isdigit():
+                return int(tok)
+        return None
+
+    def set_volume(self, n):
+        return self._adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", str(int(n)))[0] == 0
+
+    def duck(self):
+        """Lower the TV while Vini listens; remember the level so restore() can undo it."""
+        if self._saved_volume is not None or not self.reachable():
+            return
+        v = self.get_volume()
+        if v is not None and v > self.duck_level:
+            self._saved_volume = v
+            self.set_volume(self.duck_level)
+
+    def restore(self):
+        if self._saved_volume is not None:
+            self.set_volume(self._saved_volume)
+            self._saved_volume = None
+
+    def forget_saved_volume(self):
+        self._saved_volume = None
+
+    # -- intents ---------------------------------------------------------
+    def execute(self, intent):
+        """Run an intent. Returns the sentence Vini should say."""
+        a = intent["action"]
+        if a == "help":
+            return ("I can turn the TV on or off, open YouTube or Netflix, search YouTube, change the volume, "
+                    "mute, pause and play.")
+        if a == "power_on":
+            if self.ensure() and self.key("power_on"):
+                return "Turning the TV on."
+            self.send_wol()
+            for _ in range(6):
+                self.sleep(5)
+                if self.ensure():
+                    self.key("power_on")
+                    return "Turning the TV on."
+            return "I couldn't wake the TV. It may be in deep standby, please use the remote."
+        if not self.ensure():
+            return "I can't reach the TV. Is it on, and is debugging enabled?"
+        if a == "power_off":
+            self.forget_saved_volume()
+            return "Turning the TV off." if self.key("power_off") else "That didn't work."
+        if a == "open_app":
+            pkg = self.apps[intent["app"]]
+            ok = self._adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")[0] == 0
+            return f"Opening {intent['app']}." if ok else f"I couldn't open {intent['app']}."
+        if a == "search":
+            url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(intent["query"])
+            # adb joins args and the TV's shell re-parses them: the URL is percent-encoded (no quotes, & or spaces
+            # survive) and single-quoted as one word.
+            pkg = self.apps.get("youtube", "com.google.android.youtube.tv")
+            ok = self._adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-p", pkg, "-d", f"'{url}'")[0] == 0
+            return f"Searching YouTube for {intent['query']}." if ok else "The search didn't work."
+        if a in ("volume_up", "volume_down"):
+            self.forget_saved_volume()
+            for _ in range(intent.get("steps", 1)):
+                self.key(a)
+            return "Volume up." if a == "volume_up" else "Volume down."
+        if a == "volume_set":
+            self.forget_saved_volume()
+            return f"Volume {intent['level']}." if self.set_volume(intent["level"]) else "That didn't work."
+        if a in ("mute", "unmute"):
+            self.forget_saved_volume()
+            self.key("mute")
+            return "Muted." if a == "mute" else "Unmuted."
+        if a in ("pause", "play", "home", "back"):
+            self.key(a)
+            return {"pause": "Paused.", "play": "Playing.", "home": "Going home.", "back": "Going back."}[a]
+        return "Sorry, I can't do that."

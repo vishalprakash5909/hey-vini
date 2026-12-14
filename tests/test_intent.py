@@ -1,0 +1,71 @@
+import pytest
+from heyvini import intent as I
+
+APPS = {"youtube": "x", "netflix": "y", "prime": "z", "hotstar": "h", "spotify": "s"}
+
+
+@pytest.mark.parametrize("text,want", [
+    ("turn off the TV", {"action": "power_off"}),
+    ("Please switch the television off", {"action": "power_off"}),
+    ("tv off", {"action": "power_off"}),
+    ("turn on the tv", {"action": "power_on"}),
+    ("switch on the TV", {"action": "power_on"}),
+    ("open YouTube", {"action": "open_app", "app": "youtube"}),
+    ("open the Netflix app", {"action": "open_app", "app": "netflix"}),
+    ("launch Prime Video", {"action": "open_app", "app": "prime"}),
+    ("search YouTube for cricket highlights", {"action": "search", "app": "youtube", "query": "cricket highlights"}),
+    ("search for lo-fi beats", {"action": "search", "app": "youtube", "query": "lo fi beats"}),
+    ("play arijit singh songs on YouTube", {"action": "search", "app": "youtube", "query": "arijit singh songs"}),
+    ("volume up", {"action": "volume_up", "steps": 1}),
+    ("turn the volume down", {"action": "volume_down", "steps": 1}),
+    ("volume up 3", {"action": "volume_up", "steps": 3}),
+    ("set volume to 20", {"action": "volume_set", "level": 20}),
+    ("make it louder", {"action": "volume_up", "steps": 1}),
+    ("mute", {"action": "mute"}),
+    ("unmute the tv", {"action": "unmute"}),
+    ("pause", {"action": "pause"}),
+    ("resume", {"action": "play"}),
+    ("play", {"action": "play"}),
+    ("go home", {"action": "home"}),
+    ("go back", {"action": "back"}),
+    ("what can you do", {"action": "help"}),
+])
+def test_rules(text, want):
+    assert I.parse_rules(text, APPS) == want
+
+
+@pytest.mark.parametrize("text", ["", "what's the weather", "open banking app", "tell me a joke"])
+def test_rules_reject(text):
+    assert I.parse_rules(text, APPS) is None
+
+
+def test_validate_rejects_unknown():
+    assert I.validate({"action": "rm -rf"}, APPS) is None
+    assert I.validate({"action": "open_app", "app": "evil"}, APPS) is None
+    assert I.validate({"action": "volume_set", "level": "x"}, APPS) is None
+    assert I.validate({"action": "volume_set", "level": 500}, APPS) == {"action": "volume_set", "level": 100}
+    assert I.validate({"action": "search", "query": ""}, APPS) is None
+
+
+def test_llm_fallback_validated():
+    import io, json
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def opener(req, timeout=0):
+        return R(json.dumps({"message": {"content": json.dumps({"action": "open_app", "app": "netflix"})}}).encode())
+
+    assert I.parse("could you get netflix going", APPS, {"enabled": True, "model": "m", "url": "http://127.0.0.1:1/x"}, opener) == \
+        {"action": "open_app", "app": "netflix"}
+
+    def bad(req, timeout=0):
+        return R(json.dumps({"message": {"content": json.dumps({"action": "format_disk"})}}).encode())
+
+    assert I.parse("do something odd", APPS, {"enabled": True, "model": "m", "url": "http://127.0.0.1:1/x"}, bad) is None
+
+    def boom(req, timeout=0):
+        raise OSError("down")
+
+    assert I.parse("do something odd", APPS, {"enabled": True, "model": "m", "url": "http://127.0.0.1:1/x"}, boom) is None
