@@ -269,6 +269,19 @@ class TV:
                               "box": tuple(int(g) for g in m.groups())})
         return nodes
 
+    def tap(self, x, y):
+        return self._adb("shell", "input", "tap", str(int(x)), str(int(y)))[0] == 0
+
+    def screenshot(self):
+        """(exit code, PNG bytes) of what the TV shows right now (adb exec-out screencap)."""
+        if self.dry:
+            return 1, b""
+        try:
+            p = subprocess.run([self.adb, "-s", self.serial, "exec-out", "screencap", "-p"], capture_output=True, timeout=15)
+        except (subprocess.TimeoutExpired, OSError):
+            return 1, b""
+        return p.returncode, p.stdout
+
     def tap_box(self, box):
         x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
         return self._adb("shell", "input", "tap", str(x), str(y))[0] == 0

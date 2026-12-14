@@ -48,3 +48,10 @@ end = "Submarine"    # follow-up window closed
 
 [log]
 retention_days = 7     # the agent log keeps this many days (trimmed at start and every 6 h)
+
+[claude]
+# Claude looks at the TV screen for things only a picture can answer (audio language). Uses your Claude login via `claude -p`.
+enabled = true
+bin = "/opt/homebrew/bin/claude"
+max_steps = 6
+timeout_s = 75

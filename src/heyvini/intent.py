@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to", "screen_task"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -109,6 +109,7 @@ def parse_media_seek(raw):
     return None
 
 
+LANGS = "hindi|english|tamil|telugu|kannada|malayalam|bengali|marathi|gujarati|punjabi|urdu|japanese|korean|spanish|french|german|chinese|original"
 _TV = r"(?:the )?(?:tv|television)"
 # (regex that must match the WHOLE phrase, action). Several ways to say each command (Vi: "options for every command").
 VARIANTS = [
@@ -202,6 +203,16 @@ def parse_rules(text, apps):
         return {"action": "back"}
     if re.search(r"\bwhat can you do\b|\bhelp\b", t):
         return {"action": "help"}
+    # things that need Claude to look at the TV screen (audio language, "what language is this")
+    m = re.search(r"\b(?:change|switch|set|put|make|use|play|go)\b.*\b(?:audio|language|dub(?:bed|bing)?|sound ?track)\b.*?\b(?:to|in)\b (?:the )?([a-z]+)(?: language| audio)?$", raw) \
+        or re.search(r"\b(?:audio|language|dub(?:bed|bing)?)\b (?:to |in )?(?:the )?(" + LANGS + r")(?: language| audio)?$", raw) \
+        or re.search(r"\b(" + LANGS + r") (?:audio|language|dub(?:bed|bing)?)$", raw) \
+        or re.match(r"(?:play|watch|put it|switch|change|make it|set it|set|go|speak)(?: it)?(?: to| in)? (" + LANGS + r")(?: please)?$", raw)
+    if m and m.group(1) in LANGS.split("|"):
+        return {"action": "screen_task", "goal": f"Change the audio language of the video that is playing to {m.group(1).capitalize()}. "
+                                                 f"Use the player's Audio or Language menu, choose {m.group(1).capitalize()}, then close the menu."}
+    if re.search(r"\bwhat(?:'s| is)? (?:the )?(?:audio )?language\b.*\b(this|it|playing|now)\b|\bwhich language\b|\bwhat language\b", raw):
+        return {"action": "screen_task", "goal": "Tell the user which audio language the video seems to be playing, and which other audio languages are offered, if the player menu shows them. If you cannot tell from the screen, say so. Do not press anything unless needed to show the menu; then use done.", "ask": True}
     # open app: "open youtube", "open the youtube homepage", "go to netflix app", or just "youtube"
     alias = {"you tube": "youtube", "net flix": "netflix", "prime video": "prime", "amazon prime video": "prime",
              "amazon prime": "prime", "amazon": "prime", "hot star": "hotstar", "disney plus": "hotstar", "disney": "hotstar",
@@ -263,6 +274,9 @@ def validate(intent, apps):
         t = clean_typed(str(intent.get("title", "")))
         prov = re.sub(r"[^a-z0-9]", "", str(intent.get("provider", "")).lower())[:20]
         return {"action": "play_title", "title": t, **({"restart": True} if intent.get("restart") else {}), **({"provider": prov} if prov else {})} if t else None
+    if a == "screen_task":
+        g = clean_typed(str(intent.get("goal", "")))[:200]
+        return {"action": a, "goal": g, **({"ask": True} if intent.get("ask") else {})} if g else None
     if a == "restart":
         return {"action": a}
     if a in ("seek", "seek_to"):

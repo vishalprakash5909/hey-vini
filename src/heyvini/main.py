@@ -10,6 +10,7 @@ from collections import deque
 from pathlib import Path
 
 from . import appsync, audio, config, intent as intents, logtrim, stt, wake
+from .screen import Screen
 from .speak import say
 from .tv import TV
 
@@ -31,6 +32,7 @@ class Vini:
         self.recent = deque(maxlen=64)
         self.background = not dry_run          # slow actions (play <title>) run in a thread so "cancel" can interrupt
         self.bg = None
+        self.screen = None
         self.last_action, self.last_time = None, 0.0
 
     def sync_apps(self):
@@ -98,6 +100,18 @@ class Vini:
         log("action=" + it["action"])              # the action only, never the spoken words
         if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
             threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
+        if it["action"] == "screen_task":
+            if not self.cfg.get("claude", {}).get("enabled", True):
+                self.speak("Claude is switched off in my settings.")
+                return it
+            threading.Thread(target=self.speak, args=("Let me look at the screen.",), daemon=True).start()
+            it = {**it, "action": "screen_task"}
+            if self.background:
+                self.start_bg(it)
+                self.last_action, self.last_time = "screen_task", time.time()
+                return it
+            self.speak(self.run_screen(it))
+            return it
         if it["action"] == "play_title" and self.background:
             self.start_bg(it)
             self.last_action, self.last_time = it["action"], time.time()
@@ -117,11 +131,22 @@ class Vini:
             self.tv.cancel.set(); self.bg.join(5)
 
         def work():
-            said = self.tv.execute(it)
+            said = self.run_screen(it) if it["action"] == "screen_task" else self.tv.execute(it)
             self.speak(said)
         self.tv.cancel.clear()
         self.bg = threading.Thread(target=work, daemon=True)
         self.bg.start()
+
+    def run_screen(self, it):
+        if self.screen is None:
+            self.screen = Screen(self.tv, config.APP_DIR / "state" / "screen", self.cfg.get("claude", {}), log=log)
+        self.tv.cancel.clear()
+        try:
+            return self.screen.run(it["goal"], self.tv._nap, cancelled=self.tv.cancel.is_set)
+        except Exception as e:                       # Cancelled from _nap, or anything unexpected: never crash the loop
+            return "Cancelled." if type(e).__name__ == "Cancelled" else "Something went wrong while looking at the screen."
+        finally:
+            (config.APP_DIR / "state" / "screen" / "screen.png").unlink(missing_ok=True)   # don't keep pictures of the TV
 
     def maybe_cancel(self, text):
         """While a slow action runs, 'cancel' / 'stop' / 'never mind' / 'not that' abandons it right away."""
