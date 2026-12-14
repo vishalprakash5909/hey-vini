@@ -138,3 +138,10 @@ def test_bar_number_conversion():
     f = Fake(vol=5); t = tv(f)
     assert t.execute({"action": "volume_set", "level": 6}) == "Volume 6."
     assert t.to_screen(f.vol) == 6
+
+
+def test_restore_respects_manual_change_made_while_ducked():
+    f = Fake(vol=12); t = tv(f)
+    t.duck(); f.vol += 9          # Vi uses the physical remote meanwhile
+    t.restore()
+    assert f.vol == 3 + 9

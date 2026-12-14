@@ -127,6 +127,7 @@ class TV:
             if v is not None and v > self.duck_level:
                 self._saved_volume = v
                 self.set_volume(self.duck_level)
+                self._ducked_to = self.get_volume()
 
     def join_duck(self):
         with self._lock:      # waits for a running duck() to finish before commands/restore
@@ -134,7 +135,10 @@ class TV:
 
     def restore(self):
         if self._saved_volume is not None:
-            self.set_volume(self._saved_volume)
+            cur = self.get_volume()
+            # If someone changed the volume meanwhile (remote, TV buttons), keep their choice.
+            if cur is None or getattr(self, "_ducked_to", None) is None or abs(cur - self._ducked_to) <= 1:
+                self.set_volume(self._saved_volume)
             self._saved_volume = None
 
     def forget_saved_volume(self):
