@@ -17,8 +17,8 @@ VOLUME = r"(?:आवाज|आवाज़|अवाज़|अवाज|आव�
 APPS = {"youtube": r"(?:यूट्यूब|यूट्युब|यू ट्यूब|youtube|you tube)", "netflix": r"(?:नेटफ्लिक्स|नेटफ़्लिक्स|netflix)",
         "prime video": r"(?:प्राइम वीडियो|प्राइम|amazon prime|prime video|prime)", "hotstar": r"(?:हॉटस्टार|हॉट स्टार|hotstar|hot star)",
         "crunchyroll": r"(?:क्रंचीरोल|क्रंची रोल|crunchyroll)", "zee5": r"(?:ज़ी ?5|जी ?5|zee ?5)"}
-ROOMS = {"kitchen": r"(?:रसोई|किचन|kitchen|rasoi)", "bedroom": r"(?:बेडरूम|बेड रूम|शयनकक्ष|सोने के कमरे|bedroom)",
-         "living room": r"(?:लिविंग रूम|ड्रॉइंग रूम|ड्राइंग रूम|हॉल|बैठक|living room|drawing room|hall|\bhaal\b)"}
+ROOMS = {"kitchen": r"(?:रसोई|किचन|kitchen|rasoi)", "bedroom": r"(?:बेडरू\S*|बेड रू\S*|शयनकक्ष|सोने के कमरे|bedroom)",
+         "living room": r"(?:लिविंग रू\S*|ड्रॉइंग रू\S*|ड्राइंग रू\S*|हॉल|बैठक|living room|drawing room|hall|\bhaal\b)"}
 OPEN = r"(?:खोलो|खोल दो|खोलिए|खोलें|चलाओ|लगाओ|लगा दो|kholo|khol do|open|chalao|lagao)"
 NUM = {"एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10}
 

@@ -6,7 +6,7 @@ from heyvini import hindi as H, speak as S, chat as C, stt as T, intent as I
     ("टीवी बंद करो", "turn off the tv"), ("टीवी चालू करो", "turn on the tv"), ("tv band karo", "turn off the tv"),
     ("लाइट बंद करो", "turn off the lights"), ("बत्ती जलाओ", "turn on the lights"), ("light band karo", "turn off the lights"),
     ("किचन की लाइट बंद करो", "kitchen lights off"), ("बेडरूम की लाइट चालू करो", "bedroom lights on"),
-    ("हॉल की लाइट बंद करो", "living room lights off"), ("लाइट धीमी करो", None),
+    ("हॉल की लाइट बंद करो", "living room lights off"), ("लिविंग रून लाइट बंद करो", "living room lights off"), ("बेडरुम की लाइट बंद करो", "bedroom lights off"), ("लाइट धीमी करो", None),
     ("आवाज़ बढ़ाओ", "volume up"), ("आवाज कम करो", "volume down"), ("awaaz badhao", "volume up"), ("volume kam karo", "volume down"),
     ("आवाज़ 10 करो", "volume 10"), ("आवाज़ पांच करो", "volume 5"), ("म्यूट करो", "mute"), ("आवाज़ बंद करो", "mute"), ("अनम्यूट", "unmute"),
     ("यूट्यूब खोलो", "open youtube"), ("नेटफ्लिक्स चलाओ", "open netflix"), ("netflix kholo", "open netflix"),
