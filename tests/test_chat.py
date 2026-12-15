@@ -125,32 +125,38 @@ def _root(tmp_path):
     return tmp_path
 
 
-def test_every_app_is_covered_including_new_ones_and_helpers_are_the_only_shell_commands(tmp_path):
+def test_every_app_is_covered_including_new_ones_and_only_read_only_commands_are_allowed(tmp_path):
     root = _root(tmp_path)
     sc = C.apps_scope({}, root=str(root))
     bash = [a for a in sc["allow"] if a.startswith("Bash(")]
-    assert any("8307-ai-trading/scripts/api.sh GET:*" in a for a in bash)
-    assert any("8308-expense-tracker/bot/ask:*" in a for a in bash)
-    assert any("9999-brand-new-app/bot/ask:*" in a for a in bash)         # a brand-new app is picked up with no code change
-    assert len(bash) == 3 and not any("8303-family-photos" in a for a in bash)
-    assert all(a == "Grep" or a == "Glob" or a.startswith(("Read(", "Bash(")) for a in sc["allow"])
+    helpers = [a for a in bash if "docker" not in a]
+    assert any("8307-ai-trading/scripts/api.sh GET:*" in a for a in helpers)
+    assert any("8308-expense-tracker/bot/ask:*" in a for a in helpers)
+    assert any("9999-brand-new-app/bot/ask:*" in a for a in helpers)         # a brand-new app is picked up with no code change
+    assert any("8303-family-photos/scripts/api.sh GET:*" in a for a in helpers)      # nothing is private by default (Vi: nothing blocked)
+    assert sorted(a for a in bash if "docker" in a) == sorted(["Bash(docker ps:*)", "Bash(docker logs --tail:*)", "Bash(docker stats --no-stream:*)", "Bash(docker compose ps:*)"])
+    assert not any(x in " ".join(bash) for x in (" rm", "POST", "exec", "restart", "up -d", "cat ", "(tail", "curl", "sh -c"))
+    assert all(a in ("Grep", "Glob") or a.startswith(("Read(", "Bash(")) for a in sc["allow"])
+    assert f"Read(/{root}/**)" in sc["allow"]                                  # the whole drive is readable
     assert "8301-finance-planner" in sc["prompt"] and "9999-brand-new-app" in sc["prompt"] and "_template" not in sc["prompt"]
 
 
-def test_secrets_vault_private_apps_and_all_writes_are_denied(tmp_path):
+def test_only_credentials_and_all_writes_are_denied(tmp_path):
     sc = C.apps_scope({}, root=str(_root(tmp_path)))
     d = sc["deny"]
-    for needle in ("**/.env", "**/runtime.env", "**/*token*", "**/*.pem", "/vault/**", "/security/**", "8303-family-photos", "8304-family-docs"):
+    for needle in ("**/.env", "**/runtime.env", "**/*token*", "**/*secret*", "**/*.pem", "/vault/**", "**/.git/**"):
         assert any(needle in x for x in d), needle
     for tool in ("Edit", "Write", "WebFetch", "Agent"):
         assert tool in d
-    assert "8303-family-photos" not in sc["prompt"].split("Apps here:")[1].split("Private")[0]
+    assert not any(x.endswith(("/security/**)", "/infra/**)", "/family-docs/**)")) for x in d)     # nothing but credentials is closed
+    assert not any("8303" in x or "8304" in x for x in d)
 
 
-def test_private_apps_can_be_opened_up_in_config_and_apps_can_be_switched_off(tmp_path):
+def test_one_app_can_still_be_closed_in_config_and_apps_can_be_switched_off(tmp_path):
     root = _root(tmp_path)
-    sc = C.apps_scope({"private_apps": []}, root=str(root))
-    assert any("8303-family-photos/scripts/api.sh" in a for a in sc["allow"]) and not any("family-photos/**" in x for x in sc["deny"])
+    sc = C.apps_scope({"private_apps": ["8304-family-docs", "8303-family-photos"]}, root=str(root))
+    assert not any("8303-family-photos/scripts/api.sh" in a for a in sc["allow"])
+    assert any("8304-family-docs/**" in x for x in sc["deny"]) and "Private, not readable" in sc["prompt"]
     assert C.apps_scope({"apps": False}, root=str(root)) is None
     assert C.apps_scope({}, root=str(tmp_path / "nowhere")) is None
 

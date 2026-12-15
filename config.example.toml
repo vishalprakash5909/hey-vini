@@ -69,7 +69,7 @@ memory_s = 600       # remembers the last few turns for this long (kept in memor
 max_chars = 500      # longest spoken answer
 timeout_s = 40
 apps = true          # Vini may READ your apps and their data (read-only; secrets, vault and private apps denied)
-private_apps = ["8303-family-photos", "8304-family-docs"]   # never opened by voice; remove a name to allow it
+private_apps = []   # apps Vini may not open by voice (Vi 2026-12-15: nothing blocked); credentials (vault, .env, tokens, keys) are always denied
 
 [lights]
 # WiZ bulbs (Philips/WiZ app, no bridge), controlled locally over UDP. `bin/heyvini lights-scan` lists them.
