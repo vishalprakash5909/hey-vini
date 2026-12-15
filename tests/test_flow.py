@@ -305,3 +305,11 @@ def test_two_half_right_listens_together_make_a_hindi_command():
     v.multi = FakeMulti(["अपने बंद करो", "TV."])
     v.on_segment("seg", lambda t: None)
     assert spoken == ["Turning the TV off."]
+
+
+def test_music_label_after_the_wake_is_skipped_and_the_real_command_still_runs():
+    # the real log: wake, then "[Music]" (the chime), and the command said a moment later was lost
+    v, spoken, f = make(["Vini.", "[Music]", "volume up"])
+    segs = iter(["a", "b", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert spoken[:1] == ["Volume up."]

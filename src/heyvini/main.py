@@ -327,10 +327,16 @@ class Vini:
                 threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
             rest_audio = seg                          # the clip the words came from (for a second, multilingual listen)
             if not rest.strip():
-                cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
-                rest_audio = cmd_seg
-                rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
-                self.dbg("followup", rest)
+                win_end = time.time() + float(self.cfg["wake"].get("command_window_s", 7))
+                while True:
+                    cmd_seg = next_segment(max(0.3, win_end - time.time()))
+                    rest_audio = cmd_seg
+                    rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
+                    self.dbg("followup", rest)
+                    # the wake chime itself is often heard as "[Music]": that is not a command, so keep waiting for the real one
+                    if cmd_seg is not None and re.fullmatch(r"\W*(?:[\[\(][^\]\)]*[\]\)]\W*)+", rest or "") and time.time() < win_end - 0.5:
+                        continue
+                    break
                 if self.maybe_cancel(rest):
                     rest = " "
             if not rest.strip():
