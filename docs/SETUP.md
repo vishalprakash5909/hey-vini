@@ -17,3 +17,7 @@
 
 ## Moving the drive to another Mac
 Run `bin/setup.sh` there (recreates venv and dependencies), pair the microphone, run `bin/heyvini tv-connect` once.
+
+## Phone app (optional, port 8326)
+`[phone] enabled = true` in `config.local.toml` starts the phone server inside the agent (127.0.0.1:8326). The public side (Cloudflare Access app + tunnel route for
+vini.vedassync.in) is described in `apps/8326-vini-phone/docs/SETUP.md`. Moving the drive: nothing extra on the Mac; Cloudflare keeps the route.

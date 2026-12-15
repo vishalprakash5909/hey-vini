@@ -1,0 +1,29 @@
+:root{color-scheme:dark;--bg:#0b1226;--card:#141f3d;--line:#24335f;--blue:#4c7dff;--hot:#ff5a6e;--text:#e8edfb;--mute:#8d9bc2}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif}
+main{display:flex;flex-direction:column;height:100%;max-width:560px;margin:0 auto;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom)}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 2px}
+h1{margin:0;font-size:22px;letter-spacing:.5px}
+#gear{background:none;border:0;color:var(--mute);font-size:24px;padding:6px 10px}
+#log{flex:1;overflow-y:auto;padding:6px 2px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.hint{color:var(--mute);text-align:center;margin-top:20px}
+.msg{padding:9px 12px;border-radius:14px;max-width:88%;word-wrap:break-word;white-space:pre-wrap}
+.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:4px}
+.vini{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.err{align-self:center;color:#ffb3bd;background:#3a1620;border:1px solid #5b2330}
+.talkwrap{display:flex;flex-direction:column;align-items:center;padding:10px 0 6px}
+#talk{width:min(46vw,190px);height:min(46vw,190px);border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#6f98ff,#3560e8 70%);color:#fff;font-size:16px;font-weight:600;box-shadow:0 8px 28px #3560e866;touch-action:none;user-select:none;-webkit-user-select:none}
+#talk.rec{background:radial-gradient(circle at 35% 30%,#ff8a99,var(--hot) 70%);box-shadow:0 0 0 12px #ff5a6e33,0 8px 28px #ff5a6e66;transform:scale(1.04)}
+#talk.busy{filter:grayscale(.6);opacity:.7}
+#state{color:var(--mute);margin-top:8px;font-size:14px;min-height:20px}
+#typed{display:flex;gap:8px;padding:6px 0}
+#text{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:16px}
+button{font:inherit}
+#typed button,#close-settings{padding:0 16px;border-radius:12px;border:0;background:var(--blue);color:#fff;font-weight:600}
+#quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 0 12px}
+#quick button{padding:12px 4px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px}
+#quick button:active{background:var(--line)}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;max-width:92vw}
+dialog label{display:block;margin:12px 0}
+dialog::backdrop{background:#000a}

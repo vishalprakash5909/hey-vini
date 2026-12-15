@@ -1,0 +1,22 @@
+{
+  "name": "Vini",
+  "short_name": "Vini",
+  "description": "Talk to Vini: TV, lights and your apps.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1226",
+  "theme_color": "#0f1b3d",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Lights off", "url": "/?q=lights_off"},
+    {"name": "Pause / Play", "url": "/?q=pause"},
+    {"name": "Mute TV", "url": "/?q=mute"},
+    {"name": "Movie mode", "url": "/?q=movie"}
+  ]
+}

@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import appsync, audio, config, hindi, intent as intents, logtrim, stt, wake
+from . import appsync, audio, config, hindi, intent as intents, logtrim, phone, stt, wake
 from .chat import Chat, looks_like_speech
 from .screen import Screen, Unavailable
 from .lights import Lights
@@ -35,7 +35,12 @@ class Vini:
         raw_speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log, cfg["reply"].get("hindi_voice", "Lekha")))
         self.said = deque(maxlen=12)            # what Vini said recently, to ignore its own voice picked up by the mic
 
+        self.cap = None                         # while the phone app asks something, answers are collected here, not spoken on the Mac
+
         def speak_and_remember(t):
+            if self.cap is not None:
+                self.cap.append(t)
+                return
             self.said.append((time.time(), re.sub(r"[^a-z0-9\u0900-\u097F ]", "", t.lower()).strip()))
             return raw_speak(t)
         self.speak = speak_and_remember
@@ -92,7 +97,7 @@ class Vini:
     def sound(self, kind):
         """Short system sounds are instant: wake = 'listening', ack = 'done', end = 'stopped listening'."""
         name = self.cfg.get("sounds", {}).get(kind, {"wake": "Tink", "ack": "Pop", "end": "Submarine"}[kind])
-        if not name:
+        if not name or self.cap is not None:
             return
         if self.dry:
             log(f"SOUND {kind}"); return
@@ -102,6 +107,19 @@ class Vini:
             path = f"/System/Library/Sounds/{name}.aiff"
         vol = float(self.cfg.get("sounds", {}).get("volume", 1.0))
         subprocess.Popen(["/usr/bin/afplay", "-v", str(max(0.1, min(2.0, vol))), path])
+
+    def phone_say(self, text, audio=None):
+        """A request from the phone app: same brain as the microphone, but the answer comes back as text for the phone to
+        speak, nothing is said on the Mac, and slow actions finish before the answer (no background threads).
+        The caller holds the phone lock, so only one phone request runs at a time."""
+        self.cap = []
+        old_bg, self.background = self.background, False
+        try:
+            it = self.handle_command(text, after_wake=True, audio=audio)
+        finally:
+            self.background = old_bg
+            said, self.cap = self.cap, None
+        return " ".join(said).strip(), it
 
     def chime(self):
         self.sound("wake")
@@ -442,6 +460,10 @@ def run(cfg, dry_run=False):
                 log(f"log trim error {type(e).__name__}")
             time.sleep(6 * 3600)
     threading.Thread(target=trim_loop, daemon=True).start()
+    try:
+        phone.start(vini, cfg, log)                 # the phone app (127.0.0.1:8326), off unless [phone] enabled
+    except OSError as e:
+        log(f"phone app server could not start: {e}")
     import atexit; atexit.register(srv.stop)
     stream, q = audio.stream_blocks(dev, a["sample_rate"])
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")

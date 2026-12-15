@@ -23,3 +23,9 @@ bin/install-agent.sh    # launchd agent com.vol1.hey-vini
 Swap the microphone: set `audio.input_device` in `config.local.toml` (`bin/heyvini devices` lists names).
 
 Power-on from standby is not guaranteed (needs the TV's Wake-on-LAN/network standby), see the plan, section 4.
+
+## Phone app (2026-12-15)
+`src/heyvini/phone.py` + `src/heyvini/phone_web/` serve a hold-to-talk web app on 127.0.0.1:8326 (config `[phone]`), reached at https://vini.vedassync.in through the
+Cloudflare tunnel behind Cloudflare Access (email one-time code, admins only; the server also verifies the Access token). The phone records 16 kHz audio, the Mac
+understands it with the same Whisper models and runs the same Vini brain (TV, lights, Hindi, Claude chat); replies come back as text and the phone speaks them.
+Registered as app `8326-vini-phone` (guide: `apps/8326-vini-phone/docs/`).
