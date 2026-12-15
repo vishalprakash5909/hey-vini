@@ -96,6 +96,9 @@ def _n(tok):
 LIGHT_ROOMS = set()          # filled from config at startup (names/rooms of the bulbs): "bedroom lights off"
 
 
+TENS_WORDS = {"ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "one hundred": 100}
+
+
 def parse_lights(raw):
     """"turn off the lights", "bedroom lights to 40 percent", "make the lights blue", "movie mode", "dim the lights"."""
     from .lights import SCENES, COLORS, TEMPS
@@ -115,9 +118,13 @@ def parse_lights(raw):
         return {"action": "lights", "op": "power", "value": False, **r}
     if re.search(r"\bon\b", raw) and not re.search(r"\b(percent|%)\b|\bto \d", raw):
         return {"action": "lights", "op": "power", "value": True, **r}
-    m = re.search(r"\b(\d{1,3})\b ?(percent|per cent)?", raw)
-    if m and re.search(r"\b(to|at|set|percent|brightness)\b", raw):
+    # "dining light 30%" arrives as "dining light 30" (the % sign is stripped), so a bare number next to a light is a brightness too
+    m = re.search(r"\b(\d{1,3})\b", raw)
+    if m:
         return {"action": "lights", "op": "bright", "value": min(100, int(m.group(1))), **r}
+    wm = re.search(r"\b(" + "|".join(sorted(TENS_WORDS, key=len, reverse=True)) + r")\b(?: (percent|per cent))?", raw)
+    if wm:
+        return {"action": "lights", "op": "bright", "value": TENS_WORDS[wm.group(1)], **r}
     if re.search(r"\b(half)\b", raw):
         return {"action": "lights", "op": "bright", "value": 50, **r}
     if re.search(r"\b(full|max|maximum|brightest)\b", raw):

@@ -98,3 +98,18 @@ def test_validate_rejects_bad_light_intents():
     assert I.validate({"action": "lights", "op": "power", "value": "yes"}, {}) is None
     assert I.validate({"action": "lights", "op": "format", "value": 1}, {}) is None
     assert I.validate({"action": "lights", "op": "bright", "value": 30}, {}) == {"action": "lights", "op": "bright", "value": 30}
+
+
+@pytest.mark.parametrize("text,room,value", [
+    ("Dining Light 30%.", "dining light", 30), ("kitchen light 50", "kitchen", 50), ("bedroom lamp 100%", "bedroom lamp", 100),
+    ("dining light thirty percent", "dining light", 30), ("kitchen lights fifty", "kitchen", 50), ("dining light to 30%", "dining light", 30),
+])
+def test_a_number_next_to_a_light_is_a_brightness(text, room, value):
+    I.LIGHT_ROOMS.clear(); I.LIGHT_ROOMS.update({"dining light", "kitchen", "bedroom lamp"})
+    assert I.parse_rules(text, {}) == {"action": "lights", "op": "bright", "value": value, "room": room}
+
+
+def test_on_off_still_win_over_a_number():
+    I.LIGHT_ROOMS.clear(); I.LIGHT_ROOMS.update({"dining light"})
+    assert I.parse_rules("dining light on", {}) == {"action": "lights", "op": "power", "value": True, "room": "dining light"}
+    assert I.parse_rules("dining light off", {})["value"] is False
