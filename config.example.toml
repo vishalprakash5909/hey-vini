@@ -37,7 +37,7 @@ url = "http://127.0.0.1:11434/api/chat"
 model = "qwen3:8b"
 
 [reply]
-voice = ""                # empty = system default `say` voice
+voice = "Tara"            # Vi picked Tara (Indian English) 2026-12-15; empty = system default `say` voice
 hindi_voice = "Lekha"     # used when the answer is Hindi (Devanagari)
 max_commands_per_minute = 40
 silent_actions = ["dpad", "select", "volume_up", "volume_down", "volume_set", "mute", "unmute", "pause", "play", "home", "back"]   # tick instead of speech
