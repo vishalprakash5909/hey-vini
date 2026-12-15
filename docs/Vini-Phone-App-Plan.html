@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vini phone app: Plan</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1c2330;font-size:10.2pt;line-height:1.5;margin:0}
+h1{font-size:23pt;color:#12399b;margin:0 0 4px}
+h2{font-size:13.5pt;color:#12399b;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #dfe6f5;page-break-after:avoid}
+h3{font-size:11pt;margin:12px 0 4px;page-break-after:avoid}
+p{margin:6px 0} .sub{color:#6b7587;font-size:9.5pt;margin-bottom:10px}
+.goal{background:#eef3fc;border-left:4px solid #12399b;padding:9px 12px;margin:10px 0}
+.warn{background:#fff6e5;border-left:4px solid #d98a00;padding:9px 12px;margin:10px 0}
+.ok{background:#eaf7ef;border-left:4px solid #2a9456;padding:9px 12px;margin:10px 0}
+ul,ol{margin:6px 0 6px 18px;padding:0} li{margin:2px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.3pt} tr{page-break-inside:avoid}
+th{background:#f3f6fb;text-align:left} th,td{border:1px solid #dfe6f5;padding:5px 8px;vertical-align:top}
+code,.m{font-family:Menlo,monospace;font-size:8.7pt;background:#f3f5f9;padding:0 3px;border-radius:3px}
+pre{font-family:Menlo,monospace;font-size:8.3pt;background:#f3f5f9;padding:8px 10px;border-radius:4px;line-height:1.35;white-space:pre-wrap}
+.pb{page-break-before:always}
+</style></head><body>
+<h1>Vini on your phone: the talk-button app</h1>
+<div class="sub">Plan written 2026-12-15 for Vi (Samsung S26 Ultra, Android). Nothing in this document is built yet. It is a plan to approve before any code is written.</div>
+
+<div class="goal">Goal: a "Vini" icon on your phone's home screen. Tap it, hold the big button, speak (English or Hindi), and Vini answers on screen and out loud, and does the same things it does at home: TV, lights, and answering from your apps' data. It works from anywhere, with no password to type, at no cost.</div>
+
+<h2>1. What you get</h2>
+<ul>
+<li><b>A home-screen app icon</b> (a progressive web app, "PWA"), installed from Chrome or Samsung Internet with "Add to Home screen". It opens full screen with no browser bars, like an app.</li>
+<li><b>A big talk button.</b> Hold, speak, release. Hindi and English both work. A text box is there too for when you can't speak.</li>
+<li><b>Replies on screen and spoken by the phone</b> in English or Hindi, using the phone's own free voices (not the Mac's speaker).</li>
+<li><b>Quick buttons</b> for the things you do all the time: Pause/Play, Volume +/-, Mute, Lights off, Lights on, Movie mode. Long-press on the icon shows the same as shortcuts.</li>
+<li><b>Same brain as at home:</b> TV and light commands, Hindi commands, and read-only answers from your apps (trader, expenses, notes) through the same code and the same safety rules.</li>
+</ul>
+<p><b>Not in this first version:</b> a true Android widget that sits on the home screen with live controls (that needs a small native app, a later step if you still want it after using this one), using the phone as the house microphone, and push alerts.</p>
+
+<h2>2. How it fits together</h2>
+<pre>
+ S26 Ultra (PWA) --HTTPS--> vini.vedassync.in --Cloudflare Access (email code, only you)--> Cloudflare tunnel
+                                                                                                  |
+        backup path: phone -> Tailscale (vol1-home) ------------------------------------------>  |
+                                                                                                  v
+                                     Mac, 127.0.0.1:8326  (phone server inside the Hey Vini agent)
+                                       |-- speech: your audio -> whisper (Hindi/English, already on the Mac)
+                                       |-- same Vini brain: TV (ADB), lights (WiZ), Hindi commands, Claude chat
+                                       '-- answer text -> back to the phone, which speaks it
+</pre>
+<table>
+<tr><th style="width:22%">Piece</th><th>Design</th></tr>
+<tr><td>Where the server runs</td><td>Inside the existing Hey Vini launchd agent as a second small web server on <code>127.0.0.1:8326</code> (localhost only, like every app). Reason: it shares the one Vini brain, the TV and light connections, the loaded Hindi model and the chat memory, with no copy of the code. Port 8326 is free; I add it to <code>ports.txt</code>.</td></tr>
+<tr><td>Registration (house rules)</td><td>Registered as the app <code>vini-phone</code> with <code>scripts/new-app.sh 8326 vini-phone --host vini.vedassync.in</code> (default domain rule: smart apps live on vedassync.in). It is admins-only (you) in <code>security/access/users.yaml</code>. The app folder holds its guide, memory and GitHub repo entry; the server code lives with Hey Vini. I will check at build time what the script creates and keep the template folder only for docs.</td></tr>
+<tr><td>Main route</td><td>Cloudflare tunnel route <code>vini.vedassync.in -> 127.0.0.1:8326</code> protected by a Cloudflare Access app with <b>email one-time code</b> for your address only. No password anywhere. The route is added only together with the Access app, as the house rule says. The Cloudflare token is read from the vault by the existing scripts and never shown.</td></tr>
+<tr><td>Backup route</td><td>Tailscale: the node <code>vol1-home</code> already exists. I would add a tailnet-only forward for 8326 (a change to its <code>serve.json</code> that you confirm first). Works even if Cloudflare or the domain is down. The tailnet itself is the login: only your devices are on it.</td></tr>
+<tr><td>Sign-in check inside the app</td><td>The server accepts a request only if it carries a valid Cloudflare Access token (signature checked against Cloudflare's keys, audience checked, your email only) or comes from the tailnet with your Tailscale identity. Anything else gets a plain 403. Same pattern as the dashboard.</td></tr>
+</table>
+
+<h2>3. Speech: how your voice gets to Vini</h2>
+<table>
+<tr><th style="width:22%">Choice</th><th>Decision</th></tr>
+<tr><td>Recognition</td><td><b>Recorded on the phone, understood on the Mac</b> with the same Whisper models Vini already uses (Hindi pass first, then auto-language). Audio goes only to your own server, not to Google. It takes about 1 to 3 s after you release the button.</td></tr>
+<tr><td>Audio format</td><td>The page records raw 16 kHz mono sound and sends it as a WAV file (no ffmpeg needed on the Mac). Capped at about 20 s and 1 MB per request. Audio is deleted right after it is understood, as at home.</td></tr>
+<tr><td>Optional faster mode</td><td>Android Chrome can also recognise speech itself (instant, supports Hindi), but it sends your voice to Google. I will offer it as a switch in settings, <b>off by default</b>, so nothing leaves your own server unless you choose.</td></tr>
+<tr><td>Spoken replies</td><td>The page speaks the answer with the phone's built-in voices (Google or Samsung text-to-speech: Hindi and Indian English are installed on Samsung phones). Free, instant, no Mac speaker, so the house is not woken. A "mute replies" switch shows text only.</td></tr>
+<tr><td>Microphone permission</td><td>Needs HTTPS, which the Cloudflare route and Tailscale both provide. Android asks for mic permission once.</td></tr>
+</table>
+
+<h2>4. What it can do, and the limits</h2>
+<table>
+<tr><th style="width:22%">Request</th><th>Handled by</th></tr>
+<tr><td>TV: volume, mute, pause, apps, search, play a title, navigate</td><td>The same TV code as the house microphone (ADB), same safety rules: closed list of actions, volume cap, never buy or subscribe.</td></tr>
+<tr><td>Lights</td><td>Same WiZ code (found again by hardware ID if an address changes).</td></tr>
+<tr><td>Hindi commands</td><td>Same closed Hindi/Hinglish list.</td></tr>
+<tr><td>Questions and your apps' data</td><td>Same Claude chat with the read-only scope: reads apps, notes and logs; never passwords, tokens or keys; no edits, orders or restarts; nothing "allowed once" from the phone either.</td></tr>
+<tr><td>Everything else</td><td>Not possible from the phone either: changing any app, spending money, anything on the blocked list in the house rules.</td></tr>
+</table>
+<div class="warn"><b>Honest limits.</b> Replies need the Mac, its internet and your Claude login to be up, as at home. Data questions take 8 to 15 s. If you are away and the TV is off at the wall, a TV command will say it cannot reach the TV. The phone does not hold your history after you close the page unless you turn that on (it is kept on the phone only).</div>
+
+<h2>5. Security</h2>
+<ul>
+<li><b>Only you:</b> Cloudflare Access email code to your address, plus the server's own token check. A leaked link is useless without that code.</li>
+<li><b>No passwords, no secrets in the page</b> or in the phone's storage. The page never holds an API key; the server holds none for this feature.</li>
+<li><b>Abuse limits:</b> POST only, same-origin check, size and rate limits (reuses the per-minute command limit), no file upload besides the short audio clip, no way to run text as a command on the Mac (the existing no-shell rule).</li>
+<li><b>Logs:</b> actions and what Vini heard, in the same local log as the house microphone (you asked to keep debug transcripts on, retained 7 days). Please do not say passwords aloud.</li>
+<li><b>Privacy:</b> your voice goes phone -> your Mac only. Questions that need Claude go to Claude's servers, as they do at home.</li>
+</ul>
+
+<h2 class="pb">6. How I will build and check it</h2>
+<ol>
+<li><b>Server pieces</b> (inside Hey Vini): audio upload and text endpoints, health check, the access-token check, rate limits. Tests with fakes for every request type, including bad tokens and oversized audio.</li>
+<li><b>The page:</b> installable app files (manifest, icon, offline shell), hold-to-talk, WAV recorder, reply speaking, quick buttons, text box, settings (mute replies, Google speech switch).</li>
+<li><b>Registration:</b> <code>new-app.sh</code>, Access app, tunnel route, optional Tailscale forward (each shown to you before it changes anything).</li>
+<li><b>Live check from the Mac</b> with real requests and a test audio file, then from your phone with you.</li>
+<li><b>Housekeeping per the house rules:</b> app guide PDF in <code>docs/</code>, README, SETUP, CLAUDE.md, memory files, CHANGELOG and STATE, and the GitHub repo (no secrets, no personal data in it).</li>
+</ol>
+
+<h2>7. What I need from you</h2>
+<table>
+<tr><th style="width:5%">#</th><th>Step</th><th style="width:18%">Who</th></tr>
+<tr><td>1</td><td>Approve this plan, or tell me what to change.</td><td>You</td></tr>
+<tr><td>2</td><td>Confirm the address <b>vini.vedassync.in</b> and that only your email may sign in.</td><td>You</td></tr>
+<tr><td>3</td><td>Reload the Hey Vini agent after I finish (<code>launchctl kickstart -k gui/501/com.vol1.hey-vini</code>): I am not allowed to restart it.</td><td>You</td></tr>
+<tr><td>4</td><td>Open the address on the S26 Ultra, sign in with the email code, choose "Add to Home screen", and allow the microphone.</td><td>You</td></tr>
+<tr><td>5</td><td>Confirm the optional Tailscale forward when I show it.</td><td>You</td></tr>
+</table>
+
+<h2>8. Alternatives I considered</h2>
+<table>
+<tr><th style="width:26%">Option</th><th>Why not (now)</th></tr>
+<tr><td>A real Android widget / native app</td><td>Needs an Android build and signing; the PWA gives the same talk button without installing anything. Kept as a later step.</td></tr>
+<tr><td>Telegram or a phone shortcut tool</td><td>No talk button and no spoken replies in your own screen; you said you want a custom widget.</td></tr>
+<tr><td>Browser speech to Google by default</td><td>Faster but your voice goes to Google; kept only as an opt-in switch.</td></tr>
+<tr><td>Separate Docker app</td><td>A container cannot reach the TV, lights, Mac Claude login or the loaded Hindi model without extra holes; running inside the Hey Vini agent is simpler and safer.</td></tr>
+</table>
+
+<h2>9. Cost</h2>
+<p>Zero. Cloudflare Access free tier (you already use it), Tailscale free tier, the phone's own voices, the Whisper models already on the drive. Claude questions use your plan, as now.</p>
+</body></html>
