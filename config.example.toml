@@ -75,6 +75,6 @@ private_apps = []   # apps Vini may not open by voice (Vi 2026-12-15: nothing bl
 # WiZ bulbs (Philips/WiZ app, no bridge), controlled locally over UDP. `bin/heyvini lights-scan` lists them.
 # Give each bulb a room/name you will say aloud ("bedroom lights off"). Leave room empty until you know which is which.
 bulbs = [
-  { ip = "192.168.1.60", name = "bulb 1", room = "" },
-  { ip = "192.168.1.61", name = "bulb 2", room = "" },
+  { ip = "192.168.1.60", mac = "", name = "bulb 1", room = "" },
+  { ip = "192.168.1.61", mac = "", name = "bulb 2", room = "" },
 ]

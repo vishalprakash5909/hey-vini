@@ -3,6 +3,7 @@ no cost. Only the bulbs listed in config.local.toml [lights] are ever contacted.
 WiZ app (Settings > Security) on newer firmware; the five bulbs here already answer.
 """
 import json
+import pathlib
 import re
 import socket
 import threading
@@ -93,7 +94,12 @@ class Lights:
         changed = False
         for ip, st in found.items():
             mac = (st or {}).get("mac")
-            if mac and any(b.get("mac") == mac for b in self.bulbs) and self.ips.get(mac) != ip:
+            mine = [b for b in self.bulbs if mac and b.get("mac") == mac]
+            if not mine:
+                continue
+            if ip == mine[0]["ip"]:                      # back at its configured address: no override needed
+                changed = self.ips.pop(mac, None) is not None or changed
+            elif self.ips.get(mac) != ip:
                 self.ips[mac], changed = ip, True
         if changed:
             try:

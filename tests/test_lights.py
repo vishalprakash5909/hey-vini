@@ -113,3 +113,47 @@ def test_on_off_still_win_over_a_number():
     I.LIGHT_ROOMS.clear(); I.LIGHT_ROOMS.update({"dining light"})
     assert I.parse_rules("dining light on", {}) == {"action": "lights", "op": "power", "value": True, "room": "dining light"}
     assert I.parse_rules("dining light off", {})["value"] is False
+
+
+def _macs(tmp_path, found, **kw):
+    cfg = {"bulbs": [{"ip": "10.0.0.1", "mac": "aa", "name": "lamp", "room": "bedroom"},
+                     {"ip": "10.0.0.2", "mac": "bb", "name": "hall light", "room": "hall"}]}
+    n = Net(**kw)
+    scans = []
+
+    def scanner(timeout=2.0):
+        scans.append(1)
+        return found
+    t = [1000.0]
+    return L.Lights(cfg, send=n, scanner=scanner, cache=tmp_path / "ips.json", clock=lambda: t[0]), n, scans, t
+
+
+def test_a_bulb_that_got_a_new_address_after_a_power_cut_is_found_again_by_its_mac(tmp_path):
+    lg, n, scans, t = _macs(tmp_path, {"10.0.0.9": {"mac": "aa"}, "10.0.0.2": {"mac": "bb"}}, down=["10.0.0.1"])
+    assert lg.apply({"op": "power", "value": False}) == "Lights off."
+    assert ("10.0.0.9", {"method": "setPilot", "params": {"state": False}}) in n.sent       # retried at the new address
+    assert len(scans) == 1 and lg.ips == {"aa": "10.0.0.9"}
+
+
+def test_the_new_address_is_remembered_so_the_next_command_goes_straight_there(tmp_path):
+    lg, n, scans, t = _macs(tmp_path, {"10.0.0.9": {"mac": "aa"}}, down=["10.0.0.1"])
+    lg.apply({"op": "power", "value": False, "room": "bedroom"})
+    n.sent.clear()
+    lg.apply({"op": "power", "value": True, "room": "bedroom"})
+    assert [ip for ip, _ in n.sent] == ["10.0.0.9"] and len(scans) == 1
+    lg2 = L.Lights({"bulbs": lg.bulbs}, send=n, scanner=lambda **k: {}, cache=tmp_path / "ips.json")      # and after Vini restarts
+    assert lg2._ip(lg.bulbs[0]) == "10.0.0.9"
+
+
+def test_a_bulb_that_is_really_off_does_not_cause_a_scan_storm(tmp_path):
+    lg, n, scans, t = _macs(tmp_path, {}, down=["10.0.0.1"])
+    lg.apply({"op": "power", "value": False}); lg.apply({"op": "power", "value": False})
+    assert len(scans) == 1                                     # at most one scan every 30 s
+    t[0] += 31; lg.apply({"op": "power", "value": False})
+    assert len(scans) == 2
+
+
+def test_bulbs_without_a_mac_behave_exactly_as_before(tmp_path):
+    lg, n = lt(down=["10.0.0.1"])
+    lg.apply({"op": "power", "value": False})
+    assert len(n.sent) == 3
