@@ -42,7 +42,7 @@ silent_actions = ["dpad", "select", "volume_up", "volume_down", "volume_set", "m
 log_transcripts = false  # true writes what Vini heard to the local log (tuning only)
 
 [sounds]   # macOS system sound names (/System/Library/Sounds); "" = none
-wake = "assets/wake.wav"   # soothing two-note chime (own file); a macOS name like "Tink" also works
+wake = "Blow"          # Vi picked Blow (2026-12-15); a macOS sound name or a file path
 volume = 1.0      # 0.1 - 2.0, how loud the sounds are (afplay -v)
 ack = "Pop"          # quiet confirmation
 end = "Submarine"    # follow-up window closed
