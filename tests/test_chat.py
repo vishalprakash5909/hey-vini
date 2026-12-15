@@ -102,3 +102,41 @@ def test_question_text_is_cleaned_and_limited():
     c.ask("hello\n\nthere\x00 " + "x" * 1000)
     q = calls[0][3].splitlines()[-2]
     assert "\x00" not in q and len(q) <= 400 + 4
+
+
+def _spy():
+    calls = []
+
+    def runner(cmd, cwd, timeout, stdin):
+        calls.append((cmd, cwd, timeout))
+        return 0, json.dumps({"result": "ok then."})
+    return runner, calls
+
+
+@pytest.mark.parametrize("q,scope", [("How is my AI trader doing?", "ai-trading"), ("what is my portfolio worth", "ai-trading"),
+                                     ("how much did I spend on food this month", "expense-tracker"), ("why is the sky blue", None),
+                                     ("tell me a joke", None)])
+def test_questions_about_vis_apps_get_that_apps_read_only_scope(q, scope):
+    assert C.scope_for(q) == scope
+
+
+def test_app_question_runs_in_the_app_folder_with_only_the_read_only_command():
+    runner, calls = _spy()
+    c = C.Chat({}, runner=runner)
+    c.ask("How is my AI trader doing?")
+    cmd, cwd, timeout = calls[0]
+    assert cwd == "/Volumes/Expansion/apps/8307-ai-trading" and timeout == 80
+    assert cmd[cmd.index("--tools") + 1] == "Bash"
+    assert cmd[cmd.index("--allowedTools") + 1:cmd.index("--allowedTools") + 3] == ["Bash(scripts/api.sh GET:*)", "Bash(./scripts/api.sh GET:*)"]
+    assert "--setting-sources" in cmd and cmd[cmd.index("--setting-sources") + 1] == ""
+    assert "--no-session-persistence" in cmd and not any("POST" in a or "Edit" in a or "Write" in a for a in cmd if a.startswith("Bash(") or a in ("Edit", "Write"))
+
+
+def test_plain_question_still_has_no_tools_and_app_access_can_be_switched_off():
+    runner, calls = _spy()
+    C.Chat({}, runner=runner).ask("why is the sky blue")
+    cmd, cwd, timeout = calls[0]
+    assert cmd[cmd.index("--tools") + 1] == "" and "--allowedTools" not in cmd and timeout == 40
+    runner2, calls2 = _spy()
+    C.Chat({"apps": False}, runner=runner2).ask("How is my AI trader doing?")
+    assert calls2[0][0][calls2[0][0].index("--tools") + 1] == ""
