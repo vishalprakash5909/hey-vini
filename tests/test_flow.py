@@ -213,3 +213,29 @@ def test_chat_ignore_reply_is_silent():
     segs = iter(["a", None])
     v.on_segment("seg", lambda t: next(segs))
     assert v.chat.asked == ["some random line from the tv show"] and spoken == []
+
+
+def test_vini_alone_inside_the_window_arms_the_next_sentence_for_chat():
+    # the real log: "Vini." then, a few seconds later, "What is 6+6 divided by 6?" was ignored
+    v, spoken, f = make(["hey vini volume up", "Vini.", "What is 6+6 divided by 6?"])
+    v.chat = FakeChat(["Two."])
+    segs = iter(["a", "b", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked == ["What is 6+6 divided by 6?"] and spoken == ["Volume up.", "Two."]
+
+
+def test_vini_with_a_question_inside_the_window_goes_to_chat_and_noise_after_it_does_not():
+    v, spoken, f = make(["hey vini volume up", "Vini how far is the moon", "[Music]", "TV."])
+    v.chat = FakeChat(["Far."])
+    segs = iter(["a", "b", "c", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked == ["how far is the moon"] and spoken == ["Volume up.", "Far."]
+
+
+def test_armed_by_vini_alone_still_ignores_bracketed_noise_and_expires_after_one_use():
+    v, spoken, f = make(["hey vini volume up", "Vini", "[Music]", "what is the capital of france", "some other tv talk here"])
+    v.chat = FakeChat(["Paris."])
+    segs = iter(["a", "b", "c", "d", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked[0] == "what is the capital of france"
+    assert spoken[:2] == ["Volume up.", "Paris."]

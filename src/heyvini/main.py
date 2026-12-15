@@ -289,6 +289,7 @@ class Vini:
                 # each success restarts the window.
                 win = float(self.cfg["wake"].get("followup_s", 5))
                 deadline = time.time() + win
+                armed = 0.0
                 while done and win > 0:
                     left = deadline - time.time()
                     nxt = next_segment(left) if left > 0.3 else None
@@ -302,17 +303,25 @@ class Vini:
                         deadline = time.time() + win
                         continue
                     woke2, rest2 = wake.match_wake(text, self.cfg["wake"]["phrases"])
+                    if woke2 and not rest2.strip():
+                        # "Vini" said on its own inside the window = a fresh wake: chime, then the next thing Vi says is for Vini
+                        armed = time.time() + float(self.cfg["wake"].get("command_window_s", 7))
+                        deadline = max(deadline, armed)
+                        self.sound("wake")
+                        continue
                     text = rest2 if woke2 else text
+                    addressed = bool(woke2) or time.time() < armed        # Vi called Vini, so this is meant for Vini
                     it = intents.parse(text, self.apps, self.cfg.get("llm"))
                     if self.tv.pending and it is None:
                         it = {"action": "choose"}             # let handle_command try the pending question first
                     if it is None:
-                        # unknown words: only while a conversation with Claude is running (answered within the follow-up window)
-                        if not (self.chat.enabled and self.chat.active() and looks_like_speech(text, False)):
+                        # unknown words: when Vi just called Vini, or while a conversation with Claude is running
+                        if not (self.chat.enabled and (addressed or self.chat.active()) and looks_like_speech(text, addressed)):
                             continue
-                    elif self.too_ambiguous(it, text):
+                    elif self.too_ambiguous(it, text) and not addressed:
                         continue
-                    done = self.handle_command(text, after_wake=False)
+                    armed = 0.0
+                    done = self.handle_command(text, after_wake=addressed)
                     deadline = time.time() + win       # only a successful command restarts the window
                 if done:
                     self.sound("end")                  # window closed: say "Hey Vini" again
