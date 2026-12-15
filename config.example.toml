@@ -57,6 +57,14 @@ bin = "/opt/homebrew/bin/claude"
 max_steps = 6
 timeout_s = 75
 
+[chat]
+# "Hey Vini, why is the sky blue?" any non-command goes to Claude (your login, no tools, answers only spoken).
+enabled = true
+followup_s = 30      # keep talking without the wake word for this long after Vini answers
+memory_s = 600       # remembers the last few turns for this long (kept in memory only, never on disk)
+max_chars = 500      # longest spoken answer
+timeout_s = 40
+
 [lights]
 # WiZ bulbs (Philips/WiZ app, no bridge), controlled locally over UDP. `bin/heyvini lights-scan` lists them.
 # Give each bulb a room/name you will say aloud ("bedroom lights off"). Leave room empty until you know which is which.

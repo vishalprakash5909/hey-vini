@@ -12,6 +12,7 @@ from collections import deque
 from pathlib import Path
 
 from . import appsync, audio, config, intent as intents, logtrim, stt, wake
+from .chat import Chat, looks_like_speech
 from .screen import Screen, Unavailable
 from .lights import Lights
 from .speak import say
@@ -44,6 +45,7 @@ class Vini:
         self.screen = None
         self.tv.agent = self.agent
         self.lights = Lights(cfg.get("lights", {}))
+        self.chat = Chat(cfg.get("chat", {}), log=log)      # "ask me anything": Claude with no tools, answers are only spoken
         intents.LIGHT_ROOMS.clear()
         intents.LIGHT_ROOMS.update(self.lights.rooms())
         self.last_action, self.last_time = None, 0.0
@@ -107,7 +109,26 @@ class Vini:
         if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
             log(f"heard[{label}]: {text}")
 
-    def handle_command(self, text):
+    def answer(self, text, after_wake=True):
+        """Not a TV / lights command: talk to Claude like a friend and speak the answer (Vi, 2026-12-15)."""
+        if not self.chat.enabled or not looks_like_speech(text, after_wake):
+            if after_wake:
+                log("action=none")
+                self.speak("Sorry, I didn't get that.")
+            return None
+        if not self.rate_ok():
+            self.speak("Slow down a little.")
+            return None
+        log("action=chat")
+        self.sound("ack")                                   # "heard you, thinking": the answer takes a few seconds
+        reply = self.chat.ask(text)
+        if not reply:                                       # Claude judged it was TV dialogue, not a question for Vini
+            return None
+        self.speak(reply)
+        self.last_action, self.last_time = "chat", time.time()
+        return {"action": "chat"}
+
+    def handle_command(self, text, after_wake=True):
         self.dbg("command", text)
         if self.tv.pending:                                 # "Which one?" is waiting for an answer
             reply = self.tv.pick_provider(text)
@@ -118,9 +139,7 @@ class Vini:
                 return {"action": "choose"}
         it = intents.parse(text, self.apps, self.cfg.get("llm"))
         if not it:
-            log("action=none")
-            self.speak("Sorry, I didn't get that.")
-            return None
+            return self.answer(text, after_wake)
         if not self.rate_ok():
             self.speak("Slow down a little.")
             return None
@@ -287,9 +306,13 @@ class Vini:
                     it = intents.parse(text, self.apps, self.cfg.get("llm"))
                     if self.tv.pending and it is None:
                         it = {"action": "choose"}             # let handle_command try the pending question first
-                    if it is None or self.too_ambiguous(it, text):
+                    if it is None:
+                        # unknown words: only while a conversation with Claude is running (answered within the follow-up window)
+                        if not (self.chat.enabled and self.chat.active() and looks_like_speech(text, False)):
+                            continue
+                    elif self.too_ambiguous(it, text):
                         continue
-                    done = self.handle_command(text)
+                    done = self.handle_command(text, after_wake=False)
                     deadline = time.time() + win       # only a successful command restarts the window
                 if done:
                     self.sound("end")                  # window closed: say "Hey Vini" again

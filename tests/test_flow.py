@@ -12,7 +12,24 @@ def make(texts, silent=None):
     from heyvini.tv import TV
     v.tv = TV(CONF["tv"], runner=f, sleeper=lambda s: None, log=lambda m: None)
     v.cfg = {**CONF, "llm": {"enabled": False}, "reply": {**CONF["reply"], "silent_actions": silent or []}}
+    v.chat = FakeChat()                       # never call the real Claude from a test
     return v, spoken, f
+
+
+class FakeChat:
+    """Stands in for chat.Chat: records questions, answers from a script, and keeps the follow-up window logic."""
+    enabled = True
+
+    def __init__(self, answers=None, enabled=True):
+        self.asked, self.answers, self.enabled, self._active = [], list(answers or ["Here is an answer."]), enabled, False
+
+    def active(self):
+        return self._active
+
+    def ask(self, text):
+        self.asked.append(text)
+        self._active = True
+        return self.answers.pop(0) if self.answers else "More."
 
 
 def test_wake_then_command():
@@ -34,11 +51,19 @@ def test_no_wake_does_nothing():
     assert not v.on_segment("seg", lambda t: None) and spoken == [] and f.calls == []
 
 
-def test_unknown_command_executes_nothing():
+def test_unknown_words_go_to_claude_and_execute_nothing():
     v, spoken, f = make(["hey vini tell me a joke"])
+    v.chat = FakeChat(["Why did the chicken cross the road?"])
     v.on_segment("seg", lambda t: None)
-    assert spoken == ["Sorry, I didn't get that."]
+    assert spoken == ["Why did the chicken cross the road?"] and v.chat.asked == ["tell me a joke"]
     assert not any("monkey" in " ".join(c) or " am " in " ".join(c) for c in f.calls) and f.vol == 12
+
+
+def test_chat_switched_off_keeps_the_old_reply():
+    v, spoken, f = make(["hey vini tell me a joke"])
+    v.chat = FakeChat(enabled=False)
+    v.on_segment("seg", lambda t: None)
+    assert spoken == ["Sorry, I didn't get that."] and v.chat.asked == []
 
 
 def test_followup_without_wake_word_and_ignores_noise():
@@ -163,3 +188,28 @@ def test_navigating_window_is_30s_and_repeats_are_steps():
     v.last_time = __import__("time").time() - 40
     assert v.too_ambiguous({"action": "dpad"}, "right") is True
     assert v.too_ambiguous({"action": "dpad"}, "right right right") is False
+
+
+
+def test_conversation_continues_without_wake_word_but_ignores_noise():
+    v, spoken, f = make(["hey vini why is the sky blue", "and how far is the sun", "[Music]", "thank you", "volume up"])
+    v.chat = FakeChat(["Because of scattering.", "About ninety three million miles."])
+    segs = iter(["a", "b", "c", "d", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked == ["why is the sky blue", "and how far is the sun"]
+    assert spoken == ["Because of scattering.", "About ninety three million miles.", "Volume up."]
+
+
+def test_no_conversation_means_unknown_followup_words_are_ignored():
+    v, spoken, f = make(["hey vini volume up", "this is some tv dialogue about nothing"])
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked == [] and spoken == ["Volume up."]
+
+
+def test_chat_ignore_reply_is_silent():
+    v, spoken, f = make(["hey vini", "some random line from the tv show"])
+    v.chat = FakeChat([""])
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert v.chat.asked == ["some random line from the tv show"] and spoken == []
