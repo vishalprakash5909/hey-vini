@@ -61,10 +61,57 @@ def scan(timeout=2.0, broadcast=("255.255.255.255",)):
 
 
 class Lights:
-    def __init__(self, cfg, send=udp):
+    """A bulb is found by its address, but a router can hand a bulb a new address after a power cut. Every bulb therefore also has a
+    `mac` in the config: when a bulb does not answer, the network is scanned once, the bulb is found again by its mac and the new
+    address is remembered (in memory and in a small cache file), so switching bulbs off and on never breaks Vini."""
+
+    def __init__(self, cfg, send=udp, scanner=scan, cache=None, clock=None):
+        import time as _t
         self.cfg = cfg or {}
-        self.send = send
+        self.send, self.scanner = send, scanner
+        self.clock = clock or _t.time
         self.bulbs = [b for b in self.cfg.get("bulbs", []) if b.get("ip")]
+        self.cache = pathlib.Path(cache) if cache else pathlib.Path.home() / "Library" / "Caches" / "hey-vini" / "lights-ip.json"
+        self.ips, self._last_scan = {}, -1e9
+        try:
+            self.ips = {m: ip for m, ip in json.loads(self.cache.read_text()).items() if any(b.get("mac") == m for b in self.bulbs)}
+        except (OSError, ValueError, AttributeError):
+            self.ips = {}
+
+    def _ip(self, b):
+        return self.ips.get(b.get("mac")) or b["ip"]
+
+    def _rescan(self):
+        """Look for bulbs again (at most once every 30 s). True if any address was learned."""
+        if self.clock() - self._last_scan < 30:
+            return False
+        self._last_scan = self.clock()
+        try:
+            found = self.scanner(timeout=2.0) or {}
+        except OSError:
+            return False
+        changed = False
+        for ip, st in found.items():
+            mac = (st or {}).get("mac")
+            if mac and any(b.get("mac") == mac for b in self.bulbs) and self.ips.get(mac) != ip:
+                self.ips[mac], changed = ip, True
+        if changed:
+            try:
+                self.cache.parent.mkdir(parents=True, exist_ok=True)
+                self.cache.write_text(json.dumps(self.ips))
+            except OSError:
+                pass
+        return changed
+
+    def _call(self, b, payload):
+        """Send to a bulb; if it does not answer, find it again by its mac and try its new address once."""
+        used = self._ip(b)
+        r = self.send(used, payload)
+        if r is None and b.get("mac") and self._rescan():
+            new = self._ip(b)
+            if new != used:
+                r = self.send(new, payload)
+        return r
 
     def rooms(self):
         return sorted({str(b.get("room", "")).lower() for b in self.bulbs if b.get("room")} |
@@ -91,7 +138,7 @@ class Lights:
         return out
 
     def _set(self, bulbs, params):
-        res = self._each(bulbs, lambda b: self.send(b["ip"], {"method": "setPilot", "params": params}))
+        res = self._each(bulbs, lambda b: self._call(b, {"method": "setPilot", "params": params}))
         return sum(1 for r in res if r and not r.get("error")), len(bulbs)
 
     def apply(self, it):
@@ -111,11 +158,11 @@ class Lights:
             msg = f"{what.capitalize()} at {max(10, min(100, int(v)))} percent."
         elif op == "bright_rel":
             def one(b):
-                cur = self.send(b["ip"], {"method": "getPilot", "params": {}})
+                cur = self._call(b, {"method": "getPilot", "params": {}})
                 d = (cur or {}).get("result", {}).get("dimming")
                 if d is None:
                     return None
-                return self.send(b["ip"], {"method": "setPilot", "params": {"state": True, "dimming": max(10, min(100, int(d) + int(v)))}})
+                return self._call(b, {"method": "setPilot", "params": {"state": True, "dimming": max(10, min(100, int(d) + int(v)))}})
             res = self._each(bulbs, one)
             ok, n = sum(1 for r in res if r and not r.get("error")), len(bulbs)
             msg = f"{what.capitalize()} {'brighter' if int(v) > 0 else 'dimmer'}."
