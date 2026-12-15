@@ -20,7 +20,7 @@ def mk(**kw):
 
 def test_claude_gets_no_tools_no_mcp_no_settings_and_the_question_on_stdin():
     calls = []
-    c = mk(runner=runner("Because of scattering.", calls=calls))
+    c = mk(runner=runner("Because of scattering.", calls=calls), cfg={"apps": False})
     assert c.ask("why is the sky blue") == "Because of scattering."
     cmd, cwd, timeout, stdin = calls[0]
     assert cmd[0] == "claude" and "-p" in cmd
@@ -113,30 +113,57 @@ def _spy():
     return runner, calls
 
 
-@pytest.mark.parametrize("q,scope", [("How is my AI trader doing?", "ai-trading"), ("what is my portfolio worth", "ai-trading"),
-                                     ("how much did I spend on food this month", "expense-tracker"), ("why is the sky blue", None),
-                                     ("tell me a joke", None)])
-def test_questions_about_vis_apps_get_that_apps_read_only_scope(q, scope):
-    assert C.scope_for(q) == scope
+def _root(tmp_path):
+    for app, files in {"8307-ai-trading": ["scripts/api.sh"], "8308-expense-tracker": ["bot/ask"], "8301-finance-planner": [],
+                       "8303-family-photos": ["scripts/api.sh"], "8304-family-docs": [], "9999-brand-new-app": ["bot/ask"]}.items():
+        for f in files:
+            p = tmp_path / "apps" / app / f
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("#!/bin/sh\n")
+        (tmp_path / "apps" / app).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "apps" / "_template").mkdir()
+    return tmp_path
 
 
-def test_app_question_runs_in_the_app_folder_with_only_the_read_only_command():
+def test_every_app_is_covered_including_new_ones_and_helpers_are_the_only_shell_commands(tmp_path):
+    root = _root(tmp_path)
+    sc = C.apps_scope({}, root=str(root))
+    bash = [a for a in sc["allow"] if a.startswith("Bash(")]
+    assert any("8307-ai-trading/scripts/api.sh GET:*" in a for a in bash)
+    assert any("8308-expense-tracker/bot/ask:*" in a for a in bash)
+    assert any("9999-brand-new-app/bot/ask:*" in a for a in bash)         # a brand-new app is picked up with no code change
+    assert len(bash) == 3 and not any("8303-family-photos" in a for a in bash)
+    assert all(a == "Grep" or a == "Glob" or a.startswith(("Read(", "Bash(")) for a in sc["allow"])
+    assert "8301-finance-planner" in sc["prompt"] and "9999-brand-new-app" in sc["prompt"] and "_template" not in sc["prompt"]
+
+
+def test_secrets_vault_private_apps_and_all_writes_are_denied(tmp_path):
+    sc = C.apps_scope({}, root=str(_root(tmp_path)))
+    d = sc["deny"]
+    for needle in ("**/.env", "**/runtime.env", "**/*token*", "**/*.pem", "/vault/**", "/security/**", "8303-family-photos", "8304-family-docs"):
+        assert any(needle in x for x in d), needle
+    for tool in ("Edit", "Write", "WebFetch", "Agent"):
+        assert tool in d
+    assert "8303-family-photos" not in sc["prompt"].split("Apps here:")[1].split("Private")[0]
+
+
+def test_private_apps_can_be_opened_up_in_config_and_apps_can_be_switched_off(tmp_path):
+    root = _root(tmp_path)
+    sc = C.apps_scope({"private_apps": []}, root=str(root))
+    assert any("8303-family-photos/scripts/api.sh" in a for a in sc["allow"]) and not any("family-photos/**" in x for x in sc["deny"])
+    assert C.apps_scope({"apps": False}, root=str(root)) is None
+    assert C.apps_scope({}, root=str(tmp_path / "nowhere")) is None
+
+
+def test_the_claude_command_uses_those_permissions_and_no_settings(tmp_path):
     runner, calls = _spy()
     c = C.Chat({}, runner=runner)
     c.ask("How is my AI trader doing?")
     cmd, cwd, timeout = calls[0]
-    assert cwd == "/Volumes/Expansion/apps/8307-ai-trading" and timeout == 80
-    assert cmd[cmd.index("--tools") + 1] == "Bash"
-    assert cmd[cmd.index("--allowedTools") + 1:cmd.index("--allowedTools") + 3] == ["Bash(scripts/api.sh GET:*)", "Bash(./scripts/api.sh GET:*)"]
-    assert "--setting-sources" in cmd and cmd[cmd.index("--setting-sources") + 1] == ""
-    assert "--no-session-persistence" in cmd and not any("POST" in a or "Edit" in a or "Write" in a for a in cmd if a.startswith("Bash(") or a in ("Edit", "Write"))
-
-
-def test_plain_question_still_has_no_tools_and_app_access_can_be_switched_off():
-    runner, calls = _spy()
-    C.Chat({}, runner=runner).ask("why is the sky blue")
-    cmd, cwd, timeout = calls[0]
-    assert cmd[cmd.index("--tools") + 1] == "" and "--allowedTools" not in cmd and timeout == 40
+    assert cmd[cmd.index("--tools") + 1] == "Bash,Read,Grep,Glob" and "--allowedTools" in cmd and "--disallowedTools" in cmd
+    assert cmd[cmd.index("--setting-sources") + 1] == "" and "--no-session-persistence" in cmd
+    assert cwd.endswith("/apps") and timeout == 80
     runner2, calls2 = _spy()
-    C.Chat({"apps": False}, runner=runner2).ask("How is my AI trader doing?")
-    assert calls2[0][0][calls2[0][0].index("--tools") + 1] == ""
+    C.Chat({"apps": False}, runner=runner2).ask("why is the sky blue")
+    c2 = calls2[0][0]
+    assert c2[c2.index("--tools") + 1] == "" and "--allowedTools" not in c2 and calls2[0][2] == 40
