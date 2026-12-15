@@ -14,7 +14,7 @@ SYSTEM = (
     "You are Vini, a warm, quick-witted voice assistant in Vi's home in Bangalore, talking out loud. "
     "Answer like a thoughtful friend would: natural spoken sentences, usually one or two, three at most unless Vi asks for more. "
     "Plain text only: no markdown, lists, headings, emoji, links or code, because your words are read aloud by a speech engine. "
-    "Spell out numbers and symbols the way you would say them. Reply in English, in simple words. "
+    "Spell out numbers and symbols the way you would say them. Reply in the language Vi used: if Vi speaks Hindi (Devanagari), reply in simple everyday Hindi written in Devanagari script; if Vi speaks English, reply in English. Never mix scripts in one answer. "
     "You cannot look things up live yet (news, weather, scores, prices): say so briefly instead of guessing. "
     "You cannot control the TV or lights in this conversation; Vi does that with short commands. Never claim you did something you did not. "
     "If you are unsure, say so. If the words look like TV dialogue or noise rather than a question for you, reply with exactly: IGNORE"
@@ -49,11 +49,11 @@ def clean_reply(text, max_chars=500):
     t = re.sub(r"https?://\S+", " ", t)
     t = re.sub(r"[*_`#>~|\[\]{}<]", "", t)
     t = re.sub(r"^[\-•]\s+", "", t, flags=re.M)
-    t = re.sub(r"[^\w\s.,;:!?'’\"()%&/+\-–—$₹@]", "", t)
+    t = re.sub(r"[^\w\u0900-\u097F\s.,;:!?'’\"()%&/+\-–—$₹@\u0964]", "", t)    # keep Hindi letters, matras and the danda
     t = re.sub(r"\s+", " ", t).strip()
     if len(t) > max_chars:
         cut = t[:max_chars]
-        end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+        end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "), cut.rfind("\u0964 "))
         t = cut[:end + 1] if end > 80 else cut.rsplit(" ", 1)[0] + "."
     return t
 

@@ -13,7 +13,25 @@ def make(texts, silent=None):
     v.tv = TV(CONF["tv"], runner=f, sleeper=lambda s: None, log=lambda m: None)
     v.cfg = {**CONF, "llm": {"enabled": False}, "reply": {**CONF["reply"], "silent_actions": silent or []}}
     v.chat = FakeChat()                       # never call the real Claude from a test
+    v.multi = FakeMulti()                     # nor load the real multilingual model
     return v, spoken, f
+
+
+class FakeMulti:
+    """Stands in for stt.Multi: answers a clip with a scripted transcript (None = model not installed)."""
+
+    def __init__(self, texts=None):
+        self.texts, self.calls = texts, []
+
+    def available(self):
+        return self.texts is not None
+
+    def transcribe(self, audio, rate=16000):
+        self.calls.append(audio)
+        return self.texts.pop(0) if self.texts else ""
+
+    def reap(self):
+        pass
 
 
 class FakeChat:
@@ -239,3 +257,26 @@ def test_armed_by_vini_alone_still_ignores_bracketed_noise_and_expires_after_one
     v.on_segment("seg", lambda t: next(segs))
     assert v.chat.asked[0] == "what is the capital of france"
     assert spoken[:2] == ["Volume up.", "Paris."]
+
+
+
+def test_hindi_command_is_heard_again_and_runs_the_english_command():
+    v, spoken, f = make(["hey vini garbled english words"])
+    v.multi = FakeMulti(["हे विनी, आवाज़ बढ़ाओ"])
+    v.on_segment("seg", lambda t: None)
+    assert spoken == ["Volume up."] and v.chat.asked == [] and v.multi.calls == ["seg"]
+
+
+def test_hindi_question_goes_to_claude_with_the_better_transcript():
+    v, spoken, f = make(["hey vini garbled words here"])
+    v.multi = FakeMulti(["हे विनी आसमान नीला क्यों है"])
+    v.chat = FakeChat(["क्योंकि हवा नीली रोशनी बिखेरती है।"])
+    v.on_segment("seg", lambda t: None)
+    assert v.chat.asked == ["आसमान नीला क्यों है"] and spoken == ["क्योंकि हवा नीली रोशनी बिखेरती है।"]
+
+
+def test_without_the_big_model_nothing_changes():
+    v, spoken, f = make(["hey vini tell me a joke"])
+    v.multi = FakeMulti(None)
+    v.on_segment("seg", lambda t: None)
+    assert v.chat.asked == ["tell me a joke"] and v.multi.calls == []

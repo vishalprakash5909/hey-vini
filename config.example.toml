@@ -19,6 +19,9 @@ followup_s = 30           # after a command, keep listening this long without "H
 [stt]
 whisper_bin = "/opt/homebrew/bin/whisper-cli"
 model = "models/ggml-base.en.bin"
+multi_model = "models/ggml-small.bin"   # Hindi + English for questions (loaded on demand, unloaded after multi_idle_s); missing file = off
+multi_idle_s = 300
+multi_language = "auto"
 vocab = ["Darshan Raval", "Arijit Singh", "Netflix", "YouTube", "Crunchyroll", "Prime Video", "Hotstar", "Zee5", "Sony LIV", "Jio TV"]   # names you ask for often: add more   # names you ask for often: add more
 
 [tv]
@@ -35,6 +38,7 @@ model = "qwen3:8b"
 
 [reply]
 voice = ""                # empty = system default `say` voice
+hindi_voice = "Lekha"     # used when the answer is Hindi (Devanagari)
 max_commands_per_minute = 40
 silent_actions = ["dpad", "select", "volume_up", "volume_down", "volume_set", "mute", "unmute", "pause", "play", "home", "back"]   # tick instead of speech
 

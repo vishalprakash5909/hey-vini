@@ -48,14 +48,15 @@ class Server:
     """whisper.cpp server kept running so the model stays loaded (0.1 s per clip instead of 1-10 s when memory is tight).
     Listens on 127.0.0.1 only. Falls back to the one-shot CLI if it is not available."""
 
-    def __init__(self, cfg, port=18721):
+    def __init__(self, cfg, port=18721, model=None, language=None):
         self.cfg, self.port, self.proc = cfg, port, None
+        self.model, self.language = model or cfg["model"], language
         self.url = f"http://127.0.0.1:{port}/inference"
 
     def start(self):
         binary = self.cfg.get("whisper_server_bin", "/opt/homebrew/bin/whisper-server")
         try:
-            self.proc = subprocess.Popen([binary, "-m", self.cfg["model"], "--host", "127.0.0.1", "--port", str(self.port),
+            self.proc = subprocess.Popen([binary, "-m", self.model, "--host", "127.0.0.1", "--port", str(self.port),
                                           "-t", "4", "--prompt", prompt_for(self.cfg), "-nt"],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
@@ -86,7 +87,8 @@ class Server:
             write_wav(wav, audio, rate)
             b = uuid.uuid4().hex
             body = b""
-            for k, v in (("response_format", "json"), ("temperature", "0.0")):
+            fields = [("response_format", "json"), ("temperature", "0.0")] + ([("language", self.language)] if self.language else [])
+            for k, v in fields:
                 body += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
             body += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="seg.wav"\r\n'
                      f'Content-Type: audio/wav\r\n\r\n').encode() + wav.read_bytes() + f"\r\n--{b}--\r\n".encode()
@@ -96,3 +98,52 @@ class Server:
         for junk in ("[BLANK_AUDIO]", "(silence)", "[ Silence ]"):
             txt = txt.replace(junk, "")
         return " ".join(txt.split())
+
+
+class Multi:
+    """The bigger multilingual model (Hindi + English) for what is not a plain command: questions and Hindi.
+    Starts on first use and shuts down after `multi_idle_s` of silence, because this Mac's memory is tight.
+    If the model file is not there, `available()` is False and Vini behaves exactly as before."""
+
+    def __init__(self, cfg, log=lambda m: None, clock=time.time, factory=None, app_dir=None):
+        self.cfg, self.log, self.clock = cfg, log, clock
+        m = cfg.get("multi_model")
+        self.model = None
+        if m:
+            path = Path(m)
+            self.model = path if path.is_absolute() else Path(app_dir or ".") / path
+        self.idle_s = float(cfg.get("multi_idle_s", 300))
+        self.factory = factory or (lambda: Server(cfg, port=int(cfg.get("multi_port", 18722)), model=str(self.model),
+                                                  language=cfg.get("multi_language", "auto")))
+        self.srv, self.last = None, 0.0
+
+    def available(self):
+        return bool(self.model) and self.model.exists()
+
+    def transcribe(self, audio, rate=16000):
+        """Text, or '' if the model is missing or the server failed (the caller then keeps the quick transcript)."""
+        if not self.available():
+            return ""
+        try:
+            if self.srv is None or not self.srv.alive():
+                self.srv = self.factory()
+                self.log("multilingual model loading")
+                if not self.srv.start():
+                    self.srv = None
+                    return ""
+            self.last = self.clock()
+            return self.srv.transcribe(audio, rate)
+        except Exception:
+            self.log("multilingual model error")
+            return ""
+
+    def reap(self):
+        if self.srv is not None and self.clock() - self.last > self.idle_s:
+            self.log("multilingual model unloaded (idle)")
+            self.srv.stop()
+            self.srv = None
+
+    def stop(self):
+        if self.srv is not None:
+            self.srv.stop()
+            self.srv = None

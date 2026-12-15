@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import appsync, audio, config, intent as intents, logtrim, stt, wake
+from . import appsync, audio, config, hindi, intent as intents, logtrim, stt, wake
 from .chat import Chat, looks_like_speech
 from .screen import Screen, Unavailable
 from .lights import Lights
@@ -32,11 +32,11 @@ class Vini:
         self.tv = TV(cfg["tv"], dry_run=dry_run, log=log)
         self.apps = self.tv.apps            # one shared dict: the sync thread adds apps found on the TV
         self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
-        raw_speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log))
+        raw_speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log, cfg["reply"].get("hindi_voice", "Lekha")))
         self.said = deque(maxlen=12)            # what Vini said recently, to ignore its own voice picked up by the mic
 
         def speak_and_remember(t):
-            self.said.append((time.time(), re.sub(r"[^a-z0-9 ]", "", t.lower()).strip()))
+            self.said.append((time.time(), re.sub(r"[^a-z0-9\u0900-\u097F ]", "", t.lower()).strip()))
             return raw_speak(t)
         self.speak = speak_and_remember
         self.recent = deque(maxlen=64)
@@ -45,6 +45,7 @@ class Vini:
         self.screen = None
         self.tv.agent = self.agent
         self.lights = Lights(cfg.get("lights", {}))
+        self.multi = stt.Multi(cfg["stt"], log=log, app_dir=config.APP_DIR)      # Hindi + better questions, loaded on demand
         self.chat = Chat(cfg.get("chat", {}), log=log)      # "ask me anything": Claude with no tools, answers are only spoken
         intents.LIGHT_ROOMS.clear()
         intents.LIGHT_ROOMS.update(self.lights.rooms())
@@ -109,12 +110,31 @@ class Vini:
         if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
             log(f"heard[{label}]: {text}")
 
-    def answer(self, text, after_wake=True):
-        """Not a TV / lights command: talk to Claude like a friend and speak the answer (Vi, 2026-12-15)."""
+    def hear_again(self, audio, text):
+        """Questions and Hindi: listen to the same clip again with the bigger multilingual model. Returns better words, or `text`."""
+        if audio is None or not self.multi.available():
+            return text
+        heard = self.multi.transcribe(audio, int(self.cfg["audio"]["sample_rate"]))
+        if not heard.strip():
+            return text
+        self.dbg("multi", heard)
+        woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
+        return (rest if woke else hindi.strip_wake(heard)).strip() or text
+
+    def answer(self, text, after_wake=True, audio=None):
+        """Not a TV / lights command: talk to Claude like a friend and speak the answer (Vi, 2026-12-15).
+        Hindi commands are recognised first ("light band karo"); everything else is a question for Claude."""
         if not self.chat.enabled or not looks_like_speech(text, after_wake):
             if after_wake:
                 log("action=none")
                 self.speak("Sorry, I didn't get that.")
+            return None
+        text = self.hear_again(audio, text)
+        cmd = hindi.to_command(text)
+        if cmd and intents.parse(cmd, self.apps, None):
+            log("hindi command")
+            return self.handle_command(cmd, after_wake, audio=None)
+        if not looks_like_speech(text, after_wake):
             return None
         if not self.rate_ok():
             self.speak("Slow down a little.")
@@ -128,7 +148,7 @@ class Vini:
         self.last_action, self.last_time = "chat", time.time()
         return {"action": "chat"}
 
-    def handle_command(self, text, after_wake=True):
+    def handle_command(self, text, after_wake=True, audio=None):
         self.dbg("command", text)
         if self.tv.pending:                                 # "Which one?" is waiting for an answer
             reply = self.tv.pick_provider(text)
@@ -139,7 +159,7 @@ class Vini:
                 return {"action": "choose"}
         it = intents.parse(text, self.apps, self.cfg.get("llm"))
         if not it:
-            return self.answer(text, after_wake)
+            return self.answer(text, after_wake, audio)
         if not self.rate_ok():
             self.speak("Slow down a little.")
             return None
@@ -226,7 +246,7 @@ class Vini:
     def is_own_voice(self, text):
         """True if the mic just heard Vini itself ("Looking for solo leveling." / "Playing X on Crunchyroll.")."""
         import difflib
-        t = re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
+        t = re.sub(r"[^a-z0-9\u0900-\u097F ]", "", text.lower()).strip()
         if len(t) < 6:
             return False
         now = time.time()
@@ -246,6 +266,7 @@ class Vini:
 
     def on_segment(self, seg, next_segment):
         """next_segment(timeout_s) -> audio or None; used to wait for the command after the wake phrase."""
+        self.multi.reap()                           # unload the big model after a quiet spell
         heard = self.transcribe(seg)
         self.dbg("segment", heard)
         if self.is_own_voice(heard):
@@ -273,8 +294,10 @@ class Vini:
         try:
             if not ambient:
                 threading.Thread(target=self.tv.duck, daemon=True).start()     # don't make the user wait for ADB
+            rest_audio = seg                          # the clip the words came from (for a second, multilingual listen)
             if not rest.strip():
                 cmd_seg = next_segment(float(self.cfg["wake"].get("command_window_s", 7)))
+                rest_audio = cmd_seg
                 rest = self.transcribe(cmd_seg) if cmd_seg is not None else ""
                 self.dbg("followup", rest)
                 if self.maybe_cancel(rest):
@@ -283,7 +306,7 @@ class Vini:
                 self.speak("I didn't hear a command.")
             else:
                 self.tv.join_duck()
-                done = self.handle_command(rest)
+                done = self.handle_command(rest, audio=rest_audio)
                 # Follow-up window (applies however the first command arrived): keep listening for a few seconds
                 # without "Hey Vini". Only a command that parses is acted on (TV dialogue is ignored silently);
                 # each success restarts the window.
@@ -321,7 +344,7 @@ class Vini:
                     elif self.too_ambiguous(it, text) and not addressed:
                         continue
                     armed = 0.0
-                    done = self.handle_command(text, after_wake=addressed)
+                    done = self.handle_command(text, after_wake=addressed, audio=nxt)
                     deadline = time.time() + win       # only a successful command restarts the window
                 if done:
                     self.sound("end")                  # window closed: say "Hey Vini" again
