@@ -7,13 +7,13 @@ The result is an English sentence that still passes through intent.parse(), so n
 import re
 
 NUKTA = "़"
-OFF = r"(?:बंद|बन्द|बुझा|बुझाओ|बुझाइए|ऑफ|ऑफ़|off|band|bandh|bujha|bujhao|बंद करो|बंद कर दो)"
-ON = r"(?:चालू|जला|जलाओ|जलाइए|ऑन|on|chalu|chaalu|jala|jalao|शुरू|shuru)"
-TV = r"(?:टीवी|टी वी|टेलीविजन|टेलीविज़न|\btv\b|\btee vee\b|television)"
-LIGHT = r"(?:लाइट|लाईट|लाइट्स|बत्ती|बत्तियां|बत्तियाँ|रोशनी|\blights?\b|\bbatti\b|\broshni\b)"
-UP = r"(?:बढ़ा|बढा|बढ़ाओ|ज़्यादा|ज्यादा|तेज़|तेज|badha|badhao|zyada|jyada|tez|\bup\b|ऊँचा|ऊंचा)"
+OFF = r"(?:बंद|बन्द|बन्त|बंत|बंध|बन्ध|bandhi|bandhik|बुझा|बुझाओ|बुझाइए|ऑफ|ऑफ़|off|band|bandh|bujha|bujhao|बंद करो|बंद कर दो)"
+ON = r"(?:चालू|चालो|चालु|जला|जलाओ|जलाइए|ऑन|on|chalu|chaalu|jala|jalao|शुरू|shuru)"
+TV = r"(?:टीवी|तीवी|तिवी|टिवी|टी वी|टेलीविजन|टेलीविज़न|\btv\b|\btee vee\b|television)"
+LIGHT = r"(?:लाइट|लाई|लाइ|लाईट|लैट|लाइक्ट|लाईट|लाइट्स|बत्ती|बत्तियां|बत्तियाँ|रोशनी|\blights?\b|\bbatti\b|\broshni\b)"
+UP = r"(?:बढ़ा|बढा|बड़ा|बड़ाओ|बड़ाव|बढ़ाव|बढ़ाओ|ज़्यादा|ज्यादा|तेज़|तेज|badha|badhao|zyada|jyada|tez|\bup\b|ऊँचा|ऊंचा)"
 DOWN = r"(?:कम|घटा|घटाओ|धीमा|धीमे|धीरे|\bkam\b|\bghata\b|\bdheema\b|\bdheere\b|\bdown\b)"
-VOLUME = r"(?:आवाज|आवाज़|वॉल्यूम|वोल्यूम|volume|awaaz|awaz|\bsound\b)"
+VOLUME = r"(?:आवाज|आवाज़|अवाज़|अवाज|आवास|अवास|वॉल्यूम|वोल्यूम|volume|awaaz|awaz|\bsound\b)"
 APPS = {"youtube": r"(?:यूट्यूब|यूट्युब|यू ट्यूब|youtube|you tube)", "netflix": r"(?:नेटफ्लिक्स|नेटफ़्लिक्स|netflix)",
         "prime video": r"(?:प्राइम वीडियो|प्राइम|amazon prime|prime video|prime)", "hotstar": r"(?:हॉटस्टार|हॉट स्टार|hotstar|hot star)",
         "crunchyroll": r"(?:क्रंचीरोल|क्रंची रोल|crunchyroll)", "zee5": r"(?:ज़ी ?5|जी ?5|zee ?5)"}
@@ -108,3 +108,7 @@ WAKE_DEVANAGARI = re.compile(r"^\W*(?:(?:हे|हेय|हेई|हैलो
 def strip_wake(text):
     """Whisper writes "Hey Vini" in Devanagari when it hears Hindi ("हे विनी"): take that off the front of the sentence."""
     return WAKE_DEVANAGARI.sub("", (text or "").strip(), count=1).strip()
+
+
+# Whisper is told what Hindi to expect: with this prompt it writes "लाइट बंद करो" instead of "लाई बन्त करो" (measured, 2026-12-15).
+HINDI_PROMPT = "हे विनी, टीवी बंद करो। लाइट बंद करो। किचन की लाइट चालू करो। आवाज़ बढ़ाओ। आवाज़ कम करो। यूट्यूब खोलो। नेटफ्लिक्स चलाओ।"

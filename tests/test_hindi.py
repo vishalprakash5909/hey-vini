@@ -12,6 +12,7 @@ from heyvini import hindi as H, speak as S, chat as C, stt as T, intent as I
     ("यूट्यूब खोलो", "open youtube"), ("नेटफ्लिक्स चलाओ", "open netflix"), ("netflix kholo", "open netflix"),
     ("रोको", "pause"), ("पॉज़ करो", "pause"), ("चलाओ", "play"), ("शुरू करो", "play"),
     ("ऊपर", "move up"), ("नीचे 3", "move down 3"), ("दाएं", "move right"), ("बाएं दो", "move left 2"),
+    ("लाई बन्त करो", "turn off the lights"), ("भी बन्त करो", None), ("तीवी बंद करो", "turn off the tv"), ("अवाज़ बढ़ाओ", "volume up"),
     ("वापस", "go back"), ("होम", "go home"), ("अगला एपिसोड", "next episode"), ("सेलेक्ट", "select"),
 ])
 def test_hindi_phrases(text, want):

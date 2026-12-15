@@ -111,15 +111,46 @@ class Vini:
             log(f"heard[{label}]: {text}")
 
     def hear_again(self, audio, text):
-        """Questions and Hindi: listen to the same clip again with the bigger multilingual model. Returns better words, or `text`."""
+        """Listen to the same clip again with the bigger multilingual model. Returns better words, or `text`.
+        Short clips are tried as Hindi first (language hi + a Hindi prompt: measured to turn "light band karo" into "लाइट बंद करो");
+        if that is not a known Hindi command, the clip is heard again with the language auto-detected (questions, English)."""
         if audio is None or not self.multi.available():
             return text
-        heard = self.multi.transcribe(audio, int(self.cfg["audio"]["sample_rate"]))
+        rate = int(self.cfg["audio"]["sample_rate"])
+        try:
+            secs = len(audio) / float(rate)
+        except TypeError:
+            secs = 0.0
+        hi = ""
+        if secs <= float(self.cfg["stt"].get("hindi_pass_max_s", 6)):
+            hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
+            if hi:
+                self.dbg("multi-hi", hi)
+                if hindi.to_command(hi):
+                    return hi
+        heard = self.multi.transcribe(audio, rate)
         if not heard.strip():
             return text
         self.dbg("multi", heard)
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
-        return (rest if woke else hindi.strip_wake(heard)).strip() or text
+        best = (rest if woke else hindi.strip_wake(heard)).strip() or text
+        # each pass often gets half of a Hindi command right ("अपने बंद करो" + "TV."): the two together are still a closed-list command
+        if hi and not hindi.to_command(best) and hindi.to_command(hi + " " + best):
+            return hi + " " + best
+        return best
+
+    def hindi_followup(self, audio):
+        """A short unknown clip inside the follow-up window might be a Hindi command ("light band karo"): listen again as Hindi.
+        Only a known Hindi command is ever acted on, so TV chatter does nothing. Returns the English command or None."""
+        if audio is None or not self.multi.available():
+            return None
+        rate = int(self.cfg["audio"]["sample_rate"])
+        if len(audio) / float(rate) > float(self.cfg["stt"].get("hindi_pass_max_s", 6)):
+            return None
+        hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
+        self.dbg("multi-hi", hi)
+        cmd = hindi.to_command(hi) if hi else None
+        return cmd if cmd and intents.parse(cmd, self.apps, None) else None
 
     def answer(self, text, after_wake=True, audio=None):
         """Not a TV / lights command: talk to Claude like a friend and speak the answer (Vi, 2026-12-15).
@@ -340,6 +371,12 @@ class Vini:
                     if it is None:
                         # unknown words: when Vi just called Vini, or while a conversation with Claude is running
                         if not (self.chat.enabled and (addressed or self.chat.active()) and looks_like_speech(text, addressed)):
+                            hcmd = self.hindi_followup(nxt)
+                            if not hcmd:
+                                continue
+                            log("hindi command (follow-up)")
+                            done = self.handle_command(hcmd, after_wake=False)
+                            deadline = time.time() + win
                             continue
                     elif self.too_ambiguous(it, text) and not addressed:
                         continue

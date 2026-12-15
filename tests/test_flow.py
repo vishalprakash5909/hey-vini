@@ -26,8 +26,8 @@ class FakeMulti:
     def available(self):
         return self.texts is not None
 
-    def transcribe(self, audio, rate=16000):
-        self.calls.append(audio)
+    def transcribe(self, audio, rate=16000, language=None, prompt=None):
+        self.calls.append((audio, language))
         return self.texts.pop(0) if self.texts else ""
 
     def reap(self):
@@ -264,12 +264,12 @@ def test_hindi_command_is_heard_again_and_runs_the_english_command():
     v, spoken, f = make(["hey vini garbled english words"])
     v.multi = FakeMulti(["हे विनी, आवाज़ बढ़ाओ"])
     v.on_segment("seg", lambda t: None)
-    assert spoken == ["Volume up."] and v.chat.asked == [] and v.multi.calls == ["seg"]
+    assert spoken == ["Volume up."] and v.chat.asked == [] and v.multi.calls == [("seg", "hi")]
 
 
 def test_hindi_question_goes_to_claude_with_the_better_transcript():
     v, spoken, f = make(["hey vini garbled words here"])
-    v.multi = FakeMulti(["हे विनी आसमान नीला क्यों है"])
+    v.multi = FakeMulti(["आसमान नीला क्यों", "हे विनी आसमान नीला क्यों है"])           # Hindi pass is not a command, so the auto pass is used
     v.chat = FakeChat(["क्योंकि हवा नीली रोशनी बिखेरती है।"])
     v.on_segment("seg", lambda t: None)
     assert v.chat.asked == ["आसमान नीला क्यों है"] and spoken == ["क्योंकि हवा नीली रोशनी बिखेरती है।"]
@@ -280,3 +280,28 @@ def test_without_the_big_model_nothing_changes():
     v.multi = FakeMulti(None)
     v.on_segment("seg", lambda t: None)
     assert v.chat.asked == ["tell me a joke"] and v.multi.calls == []
+
+
+def test_hindi_command_said_without_the_wake_word_inside_the_followup_window():
+    # the real log: "Lights Bandhguru." (Vi said "light band karo") was ignored in the follow-up window
+    v, spoken, f = make(["hey vini volume up", "Aavaz kam karo."])         # (a lights command would try the real bulbs' network, so use volume)
+    v.multi = FakeMulti(["आवाज़ कम करो"])
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert spoken == ["Volume up.", "Volume down."] and v.chat.asked == []
+
+
+def test_followup_noise_that_is_not_a_hindi_command_does_nothing():
+    v, spoken, f = make(["hey vini volume up", "some tv talk"])
+    v.multi = FakeMulti(["यह कोई आदेश नहीं है"])
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert spoken == ["Volume up."] and v.chat.asked == []
+
+
+def test_two_half_right_listens_together_make_a_hindi_command():
+    # live: Hindi pass heard "अपने बंद करो", auto pass heard "TV." for "टीवी बंद करो"
+    v, spoken, f = make(["hey vini garbled"])
+    v.multi = FakeMulti(["अपने बंद करो", "TV."])
+    v.on_segment("seg", lambda t: None)
+    assert spoken == ["Turning the TV off."]

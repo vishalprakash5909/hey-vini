@@ -81,13 +81,15 @@ class Server:
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
 
-    def transcribe(self, audio, rate=16000):
+    def transcribe(self, audio, rate=16000, language=None, prompt=None):
         with tempfile.TemporaryDirectory(prefix="heyvini-") as d:
             wav = Path(d) / "seg.wav"
             write_wav(wav, audio, rate)
             b = uuid.uuid4().hex
             body = b""
-            fields = [("response_format", "json"), ("temperature", "0.0")] + ([("language", self.language)] if self.language else [])
+            lang = language or self.language
+            fields = [("response_format", "json"), ("temperature", "0.0")] + ([("language", lang)] if lang else []) \
+                + ([("prompt", prompt)] if prompt else [])
             for k, v in fields:
                 body += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
             body += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="seg.wav"\r\n'
@@ -120,8 +122,9 @@ class Multi:
     def available(self):
         return bool(self.model) and self.model.exists()
 
-    def transcribe(self, audio, rate=16000):
-        """Text, or '' if the model is missing or the server failed (the caller then keeps the quick transcript)."""
+    def transcribe(self, audio, rate=16000, language=None, prompt=None):
+        """Text, or '' if the model is missing or the server failed (the caller then keeps the quick transcript).
+        `language`/`prompt` override the server defaults for this one clip (Hindi pass: language "hi" plus a Hindi prompt)."""
         if not self.available():
             return ""
         try:
@@ -132,7 +135,7 @@ class Multi:
                     self.srv = None
                     return ""
             self.last = self.clock()
-            return self.srv.transcribe(audio, rate)
+            return self.srv.transcribe(audio, rate, language, prompt) if (language or prompt) else self.srv.transcribe(audio, rate)
         except Exception:
             self.log("multilingual model error")
             return ""
