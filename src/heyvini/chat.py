@@ -5,6 +5,7 @@ no settings or CLAUDE.md of this drive, and nothing is saved to disk by Claude: 
 and sends them with each question, so follow-ups ("and how far is it?") make sense. Its answer is only ever spoken.
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -23,8 +24,20 @@ SYSTEM = (
 NOISE = re.compile(r"^\W*(?:thank you|thanks for watching|thanks|you|bye|okay|ok|yeah|yes|no|hmm+|uh+|um+|oh|so|the end)\W*$", re.I)
 
 
+def tool_env():
+    """The launchd agent starts with PATH=/opt/homebrew/bin:/usr/bin:/bin, which has no `docker` (it lives in /usr/local/bin), so an
+    app's api.sh (docker exec) failed inside Vini and the AI trader looked "not allowed". Add the usual places for the tools Claude runs."""
+    env = dict(os.environ)
+    have = [d for d in env.get("PATH", "").split(":") if d]
+    for d in ("/opt/homebrew/bin", "/usr/local/bin", str(pathlib.Path.home() / ".orbstack" / "bin"), "/usr/bin", "/bin"):
+        if d not in have:
+            have.append(d)
+    env["PATH"] = ":".join(have)
+    return env
+
+
 def default_runner(cmd, cwd, timeout, stdin):
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, input=stdin)
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, input=stdin, env=tool_env())
     return p.returncode, (p.stdout or "") + ("" if p.returncode == 0 else (p.stderr or ""))
 
 

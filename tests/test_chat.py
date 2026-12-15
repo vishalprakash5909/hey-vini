@@ -173,3 +173,9 @@ def test_the_claude_command_uses_those_permissions_and_no_settings(tmp_path):
     C.Chat({"apps": False}, runner=runner2).ask("why is the sky blue")
     c2 = calls2[0][0]
     assert c2[c2.index("--tools") + 1] == "" and "--allowedTools" not in c2 and calls2[0][2] == 40
+
+
+def test_tool_env_adds_the_places_docker_lives_even_when_launchd_gives_a_short_path(monkeypatch):
+    monkeypatch.setenv("PATH", "/opt/homebrew/bin:/usr/bin:/bin")        # exactly what the launchd agent has
+    parts = C.tool_env()["PATH"].split(":")
+    assert "/usr/local/bin" in parts and parts[:3] == ["/opt/homebrew/bin", "/usr/bin", "/bin"]
