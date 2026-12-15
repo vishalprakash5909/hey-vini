@@ -1,6 +1,8 @@
 """Hey Vini main loop. `python -m heyvini.main [--dry-run] [--config path]`; CLI helper: bin/heyvini."""
 import argparse
 import queue
+import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -91,7 +93,12 @@ class Vini:
             return
         if self.dry:
             log(f"SOUND {kind}"); return
-        subprocess.Popen(["/usr/bin/afplay", f"/System/Library/Sounds/{name}.aiff"])
+        if name.endswith((".wav", ".aiff", ".mp3", ".m4a")):          # a file of our own (relative to the app folder)
+            path = name if os.path.isabs(name) else str(pathlib.Path(__file__).resolve().parents[2] / name)
+        else:
+            path = f"/System/Library/Sounds/{name}.aiff"
+        vol = float(self.cfg.get("sounds", {}).get("volume", 1.0))
+        subprocess.Popen(["/usr/bin/afplay", "-v", str(max(0.1, min(2.0, vol))), path])
 
     def chime(self):
         self.sound("wake")
