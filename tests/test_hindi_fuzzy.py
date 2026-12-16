@@ -10,3 +10,12 @@ def test_near_miss_spellings_snap_to_the_closed_list():
 def test_snapping_never_invents_a_command_from_chatter():
     for t in ["अप्छ़ तुव, नाची रेएज़।", "कुछ और बात", "वो आवाज़ नेटगा।", "आज मौसम कैसा है", "light"]:
         assert hindi.to_command(hindi.strip_wake(t)) is None, t
+
+
+def test_multi_falls_back_to_the_smaller_model_when_the_big_one_is_missing(tmp_path):
+    from heyvini import stt
+    (tmp_path / "small.bin").write_bytes(b"x")
+    m = stt.Multi({"multi_model": "big.bin", "multi_model_fallback": "small.bin"}, app_dir=tmp_path)
+    assert m.available() and m.model.name == "small.bin"
+    (tmp_path / "big.bin").write_bytes(b"x")
+    assert stt.Multi({"multi_model": "big.bin", "multi_model_fallback": "small.bin"}, app_dir=tmp_path).model.name == "big.bin"

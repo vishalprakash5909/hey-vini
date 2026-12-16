@@ -114,6 +114,10 @@ class Multi:
         if m:
             path = Path(m)
             self.model = path if path.is_absolute() else Path(app_dir or ".") / path
+            fb = cfg.get("multi_model_fallback")          # e.g. the smaller model when the big one is missing
+            if fb and not self.model.exists():
+                fp = Path(fb)
+                self.model = fp if fp.is_absolute() else Path(app_dir or ".") / fp
         self.idle_s = float(cfg.get("multi_idle_s", 300))
         self.factory = factory or (lambda: Server(cfg, port=int(cfg.get("multi_port", 18722)), model=str(self.model),
                                                   language=cfg.get("multi_language", "auto")))

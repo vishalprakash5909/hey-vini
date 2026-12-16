@@ -26,3 +26,5 @@ vini.vedassync.in) is described in `apps/8326-vini-phone/docs/SETUP.md`. Moving 
 `[selffix] enabled = true` in `config.local.toml` (needs `claude` logged in on the Mac, `bin/selftest.sh`, git in this folder). Vini reloads itself with
 `launchctl kickstart -k gui/501/com.vol1.hey-vini` from `bin/selffix-finish.sh`; to let Claude sessions reload it too, add the allow rule
 `Bash(launchctl kickstart -k gui/501/com.vol1.hey-vini)` under `permissions.allow` in `~/.claude/settings.json`. Off: `enabled = false`.
+
+Hindi model: download `ggml-large-v3-turbo-q5_0.bin` (574 MB, whisper.cpp page on Hugging Face) into `models/` (git-ignored); without it Vini falls back to `ggml-small.bin`.
