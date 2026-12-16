@@ -57,7 +57,7 @@ class Server:
         binary = self.cfg.get("whisper_server_bin", "/opt/homebrew/bin/whisper-server")
         try:
             self.proc = subprocess.Popen([binary, "-m", self.model, "--host", "127.0.0.1", "--port", str(self.port),
-                                          "-t", "4", "--prompt", prompt_for(self.cfg), "-nt"],
+                                          "-t", "4", "-bs", str(self.cfg.get("beam_size", 5)), "--prompt", prompt_for(self.cfg), "-nt"],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self.proc = None

@@ -4,6 +4,7 @@ Whisper writes Hindi in Devanagari; Vi may also say it with English letters ("li
 list of everyday phrases. Anything not on the list returns None and goes to Claude as a chat question instead.
 The result is an English sentence that still passes through intent.parse(), so nothing here can run anything by itself.
 """
+import difflib
 import re
 
 NUKTA = "़"
@@ -39,8 +40,35 @@ def _num(t):
     return None
 
 
+# Whisper small often writes a Hindi word almost right ("वाज़ी" for "आवाज़", "बड़ाओ" for "बढ़ाओ"). Words that are close to a key word are
+# snapped to it (spelling only, never a new meaning), then the normal closed list decides. Vi, 2026-12-16: "i have to speak very very clearly".
+KEYWORDS = ["आवाज", "बढ़ाओ", "कम", "घटाओ", "बंद", "चालू", "लाइट", "टीवी", "म्यूट", "यूट्यूब", "नेटफ्लिक्स", "करो", "खोलो", "चलाओ", "रोको", "वापस", "बत्ती",
+            "किचन", "बेडरूम", "हॉल", "अगला", "पिछला", "एपिसोड", "धीमा", "तेज", "शुरू", "होम", "ऊपर", "नीचे", "प्राइम", "हॉटस्टार"]
+_KEYMAP = {normalize(k): k for k in KEYWORDS}
+
+
+def snap(text, cutoff=0.74):
+    """Replace near-miss spellings of key Hindi words (one word at a time); words with no close match stay as they are."""
+    out = []
+    for w in normalize(text).split():
+        if len(w) >= 3 and w not in _KEYMAP and re.search(r"[\u0900-\u097F]", w):
+            m = difflib.get_close_matches(w, list(_KEYMAP), n=1, cutoff=cutoff)
+            if m:
+                w = _KEYMAP[m[0]]
+        out.append(w)
+    return " ".join(out)
+
+
 def to_command(text):
-    """A Hindi/Hinglish sentence -> an English command string, or None if it is not one of the known phrases."""
+    """A Hindi/Hinglish sentence -> an English command string, or None. Tries the exact words first, then with near-miss spellings snapped."""
+    cmd = _to_command(text)
+    if cmd:
+        return cmd
+    snapped = snap(text)
+    return _to_command(snapped) if snapped != normalize(text) else None
+
+
+def _to_command(text):
     t = normalize(text)
     if not t or len(t.split()) > 9:
         return None
@@ -51,9 +79,9 @@ def to_command(text):
             return f"{room} lights off".strip() if room else "turn off the lights"
         if re.search(ON, t):
             return f"{room} lights on".strip() if room else "turn on the lights"
-        if re.search(r"(?:कम|धीमा|dim|\bkam\b)", t):
+        if re.search(r"(?:कम|घटा|धीमा|dim|\bkam\b)", t):
             return f"dim the {room} lights" if room else "dim the lights"
-        if re.search(r"(?:तेज|ज्यादा|ज़्यादा|bright|\btez\b)", t):
+        if re.search(r"(?:तेज|ज्यादा|ज़्यादा|बढ़ा|बढा|बड़ा|bright|\btez\b|\bbadha)", t):
             return f"make the {room} lights brighter" if room else "make the lights brighter"
         return None
     if re.search(TV, t):
@@ -82,6 +110,11 @@ def to_command(text):
     if re.search(r"(?:पिछला एपिसोड|previous episode|pichla episode)", t):
         return "previous episode"
     words = t.split()
+    if len(words) <= 3 and not re.search(LIGHT + "|" + TV, t):
+        if re.search(UP, t):                                    # a bare "बढ़ाओ" after the wake word means louder
+            return "volume up"
+        if re.search(r"(?:घटा|घटाओ|धीमा)", t):
+            return "volume down"
     if len(words) <= 4:
         if re.search(r"(?:रोको|रुको|ठहरो|पॉज|पॉज़|pause|\broko\b|\bruko\b)", t):
             return "pause"
@@ -102,7 +135,7 @@ def to_command(text):
     return None
 
 
-WAKE_DEVANAGARI = re.compile(r"^\W*(?:(?:हे|हेय|हेई|हैलो|हेलो|ओके|ओके|ऐ|ए)\s+)?(?:विनी|वीनी|विन्नी|वीनि|विनि|वीनिए)\W*", re.U)
+WAKE_DEVANAGARI = re.compile(r"^\W*(?:(?:हे|हेय|हेई|हैलो|हेलो|हलो|हल्लो|ओके|ऐ|ए|अरे)\s+)?(?:विनी|वीनी|विन्नी|वीनि|विनि|वीनिए|वी|वीनी,|वीनि)\W*", re.U)
 
 
 def strip_wake(text):

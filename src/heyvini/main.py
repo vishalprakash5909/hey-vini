@@ -154,7 +154,7 @@ class Vini:
         except TypeError:
             secs = 0.0
         hi = ""
-        if secs <= float(self.cfg["stt"].get("hindi_pass_max_s", 6)):
+        if secs <= float(self.cfg["stt"].get("hindi_pass_max_s", 10)):
             hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
             if hi:
                 self.dbg("multi-hi", hi)
@@ -177,7 +177,7 @@ class Vini:
         if audio is None or not self.multi.available():
             return None
         rate = int(self.cfg["audio"]["sample_rate"])
-        if len(audio) / float(rate) > float(self.cfg["stt"].get("hindi_pass_max_s", 6)):
+        if len(audio) / float(rate) > float(self.cfg["stt"].get("hindi_pass_max_s", 10)):
             return None
         hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
         self.dbg("multi-hi", hi)
