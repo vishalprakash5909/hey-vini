@@ -313,3 +313,16 @@ def test_music_label_after_the_wake_is_skipped_and_the_real_command_still_runs()
     segs = iter(["a", "b", None])
     v.on_segment("seg", lambda t: next(segs))
     assert spoken[:1] == ["Volume up."]
+
+
+def test_the_log_keeps_what_vini_did_and_answered_when_debug_transcripts_are_on(capsys):
+    v, spoken, f = make(["unused"])
+    v.cfg = {**v.cfg, "debug": {"log_transcripts": True}}
+    v.handle_command("volume up")
+    v.phone_say("mute")
+    out = capsys.readouterr().out
+    assert "action=volume_up {'steps': 1}" in out and "said[mac]: " in out and "said[phone]: " in out
+    v.cfg = {**v.cfg, "debug": {"log_transcripts": False}}
+    v.handle_command("volume up")
+    out = capsys.readouterr().out
+    assert "action=volume_up" in out and "{'steps'" not in out and "said[" not in out

@@ -40,7 +40,9 @@ class Vini:
         def speak_and_remember(t):
             if self.cap is not None:
                 self.cap.append(t)
+                self.dbg_said("phone", t)
                 return
+            self.dbg_said("mac", t)
             self.said.append((time.time(), re.sub(r"[^a-z0-9\u0900-\u097F ]", "", t.lower()).strip()))
             return raw_speak(t)
         self.speak = speak_and_remember
@@ -123,6 +125,16 @@ class Vini:
 
     def chime(self):
         self.sound("wake")
+
+    def dbg_said(self, where, text):
+        """What Vini answered (Vi, 2026-12-16: keep it next to what was heard, so a missed command can be checked and fixed)."""
+        if self.cfg.get("debug", {}).get("log_transcripts"):
+            log(f"said[{where}]: {text}")
+
+    def dbg_action(self, it):
+        """The action Vini decided on, with its settings, e.g. `action=lights {'op': 'power', 'value': False}`."""
+        extra = {k: v for k, v in it.items() if k != "action"}
+        return "action=" + it["action"] + (f" {extra}" if extra and self.cfg.get("debug", {}).get("log_transcripts") else "")
 
     def dbg(self, label, text):
         if self.cfg.get("debug", {}).get("log_transcripts"):    # off by default: words are never logged normally
@@ -212,7 +224,7 @@ class Vini:
         if not self.rate_ok():
             self.speak("Slow down a little.")
             return None
-        log("action=" + it["action"])              # the action only, never the spoken words
+        log(self.dbg_action(it))                   # the action and its settings (settings only when debug transcripts are on)
         if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
             threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
         if it["action"] == "lights":
