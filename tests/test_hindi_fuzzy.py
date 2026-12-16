@@ -26,3 +26,11 @@ def test_tv_dialogue_and_looping_output_are_not_hindi_commands():
     assert not hindi.looks_like_tv_talk("Vazbaral.") and not hindi.looks_like_tv_talk("")
     assert hindi.looks_hallucinated("लाइट बंद करो। लाइट बंद करो।")
     assert not hindi.looks_hallucinated("लाइट बंद करो।") and not hindi.looks_hallucinated("आवाज़ बढ़ाओ। लाइट बंद करो।")
+
+
+def test_a_bare_app_name_in_the_follow_up_window_is_ignored_but_a_phrase_works():
+    from heyvini.main import Vini
+    v = Vini.__new__(Vini)
+    it = {"action": "open_app", "app": "sonyliv"}
+    assert v.too_ambiguous(it, "Sony.") and v.too_ambiguous(it, "Netflix")
+    assert not v.too_ambiguous(it, "open Sony Liv") and not v.too_ambiguous(it, "Open Netflix") and not v.too_ambiguous(it, "launch youtube")

@@ -84,6 +84,8 @@ class Vini:
         the last 30 s (open / select / move / home / back / search), or (c) nothing is playing right now (paused or
         a menu). Only while a video is actually playing, right after a non-navigation command, is a bare direction
         ignored; "move right" always works."""
+        if it.get("action") == "open_app":                         # a bare "Sony." from the TV opened SonyLiv (Vi, 2026-12-16): need a verb without the wake word
+            return not re.search(r"\b(open|launch|start|go to|switch to|play|put on|turn on|show|watch|खोलो|चलाओ)\b", text.lower())
         if it.get("action") != "dpad":
             return False
         if re.search(r"\b(move|go|scroll|swipe)\b|\d|\b(two|three|four|five|six|seven|eight|nine|ten)\b", text.lower()):
