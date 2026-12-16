@@ -1,4 +1,6 @@
 import queue
+import subprocess
+import sys
 
 import numpy as np
 import sounddevice as sd
@@ -8,14 +10,45 @@ def list_devices():
     return [(i, d["name"], d["max_input_channels"]) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
 
 
-def pick_input(name_substr, log=print):
-    """Device index whose name contains name_substr; falls back to the system default (never crashes the service)."""
-    want = (name_substr or "").lower()
-    for i, name, _ in list_devices():
-        if want and want in name.lower():
-            return i
+def pick_input(name_substr, log=print, fallback=None):
+    """Device index whose name contains name_substr, else the one for `fallback` (e.g. the MacBook mic while the speakerphone is away),
+    else the system default (never crashes the service)."""
+    for want in (name_substr, fallback):
+        w = (want or "").lower()
+        for i, name, _ in list_devices():
+            if w and w in name.lower():
+                if want is fallback and name_substr:
+                    log(f"input device '{name_substr}' not found, using '{name}'")
+                return i
     log(f"WARN input device '{name_substr}' not found, using system default")
     return None
+
+
+def fresh_input_names(timeout=10):
+    """Input device names RIGHT NOW. PortAudio caches its device list inside a running process, so a small helper process asks
+    the system again (a Bluetooth speakerphone that left or came back is only seen this way). None if the helper failed."""
+    code = "import sounddevice as sd;print('\\n'.join(d['name'] for d in sd.query_devices() if d['max_input_channels']>0))"
+    try:
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return [x for x in r.stdout.splitlines() if x.strip()] if r.returncode == 0 else None
+
+
+def wanted_input(preferred, fallback, names):
+    """Which name Vini should listen on given what is connected: the preferred mic when present, else the fallback, else None (system default)."""
+    low = [n.lower() for n in names or []]
+    for want in (preferred, fallback):
+        if want and any(want.lower() in n for n in low):
+            return want
+    return None
+
+
+def input_changed(current, preferred, fallback, names):
+    """True when the mic Vini is using is no longer the right one: its own device left, or the preferred one came back while on the fallback."""
+    if names is None:
+        return False                                   # could not ask: change nothing
+    return wanted_input(preferred, fallback, names) != current
 
 
 class Segmenter:

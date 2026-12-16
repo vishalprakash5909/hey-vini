@@ -463,7 +463,12 @@ def make_transcriber(cfg):
 
 def run(cfg, dry_run=False):
     a = cfg["audio"]
-    dev = audio.pick_input(a["input_device"], log)
+    fallback = a.get("input_fallback", "MacBook Air Microphone")
+    dev = audio.pick_input(a["input_device"], log, fallback)
+    names0 = [n for i, n, _ in audio.list_devices()]
+    using = audio.wanted_input(a["input_device"], fallback, names0)          # the name we really listen on
+    route = {"changed": False}
+    started = time.time()
     seg = audio.Segmenter(a["sample_rate"], a["energy_threshold"], a["silence_ms"], a["max_segment_s"])
     tr, srv = make_transcriber(cfg)
     vini = Vini(cfg, dry_run, transcribe=tr)
@@ -499,6 +504,16 @@ def run(cfg, dry_run=False):
     last_hb = 0.0
     last_block = time.time()
     threading.Thread(target=lambda: (time.sleep(4), selffix.announce(config.APP_DIR, vini.speak, log)), daemon=True).start()   # result of the last self-fix
+    def mic_watch():
+        """Every 10 s: did the speakerphone leave (unplugged, taken by another Mac) or come back? Then exit; launchd restarts Vini on the right mic."""
+        while True:
+            time.sleep(10)
+            names = audio.fresh_input_names()
+            if time.time() - started > 45 and audio.input_changed(using, a["input_device"], fallback, names):
+                log(f"input devices changed ({using or 'default'} -> {audio.wanted_input(a['input_device'], fallback, names) or 'default'}): restarting on the right mic")
+                route["changed"] = True
+                return
+    threading.Thread(target=mic_watch, daemon=True).start()
     log(f"Hey Vini ready (config {cfg['_path']}, input {dev if dev is not None else 'default'}, dry_run={dry_run})")
 
     def next_segment(timeout):
@@ -523,6 +538,8 @@ def run(cfg, dry_run=False):
                 except OSError:
                     pass
                 last_hb = time.time()
+            if route["changed"]:
+                return
             try:
                 block = q.get(timeout=1)
                 last_block = time.time()

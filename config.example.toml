@@ -1,6 +1,7 @@
 # Copy to config.local.toml (git-ignored) and edit. Never put secrets here.
 [audio]
 input_device = "MacBook Air Microphone"   # substring match; later e.g. "PowerConf" (run: bin/heyvini devices)
+input_fallback = "MacBook Air Microphone"   # used while input_device is not connected (speakerphone away); Vini switches back by itself
 output_device = ""                         # empty = system output (macOS `say`)
 sample_rate = 16000
 energy_threshold = 0.012                   # RMS gate; raise if the room is noisy
