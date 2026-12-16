@@ -145,3 +145,17 @@ def strip_wake(text):
 
 # Whisper is told what Hindi to expect: with this prompt it writes "लाइट बंद करो" instead of "लाई बन्त करो" (measured, 2026-12-15).
 HINDI_PROMPT = "हे विनी, टीवी बंद करो। लाइट बंद करो। किचन की लाइट चालू करो। आवाज़ बढ़ाओ। आवाज़ कम करो। यूट्यूब खोलो। नेटफ्लिक्स चलाओ।"
+
+
+def looks_like_tv_talk(english):
+    """True when the quick English pass heard a real English sentence (4+ plain words): that is TV dialogue, not a mis-heard Hindi command
+    (the English model turns a Hindi command into 1-3 odd words, e.g. "Vazbaral")."""
+    words = re.findall(r"[A-Za-z']+", english or "")
+    return len(words) >= 4
+
+
+def looks_hallucinated(hindi_text):
+    """Whisper loops on noise and repeats one sentence ("लाइट बंद करो। लाइट बंद करो।"); a spoken command is said once."""
+    parts = [normalize(x) for x in re.split(r"[।.!?]+", hindi_text or "")]
+    parts = [x for x in parts if x]
+    return len(parts) >= 2 and len(set(parts)) < len(parts)

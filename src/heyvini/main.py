@@ -171,16 +171,20 @@ class Vini:
             return hi + " " + best
         return best
 
-    def hindi_followup(self, audio):
+    def hindi_followup(self, audio, english=""):
         """A short unknown clip inside the follow-up window might be a Hindi command ("light band karo"): listen again as Hindi.
         Only a known Hindi command is ever acted on, so TV chatter does nothing. Returns the English command or None."""
         if audio is None or not self.multi.available():
+            return None
+        if hindi.looks_like_tv_talk(english):                # a real English sentence is TV dialogue (Vi, 2026-12-16: "lights off without my saying")
             return None
         rate = int(self.cfg["audio"]["sample_rate"])
         if len(audio) / float(rate) > float(self.cfg["stt"].get("hindi_pass_max_s", 10)):
             return None
         hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
         self.dbg("multi-hi", hi)
+        if hindi.looks_hallucinated(hi):                     # the Hindi prompt makes Whisper invent "लाइट बंद करो" from noise: it repeats itself
+            return None
         cmd = hindi.to_command(hi) if hi else None
         return cmd if cmd and intents.parse(cmd, self.apps, None) else None
 
@@ -418,7 +422,7 @@ class Vini:
                     if it is None:
                         # unknown words: when Vi just called Vini, or while a conversation with Claude is running
                         if not (self.chat.enabled and (addressed or self.chat.active()) and looks_like_speech(text, addressed)):
-                            hcmd = self.hindi_followup(nxt)
+                            hcmd = self.hindi_followup(nxt, text)
                             if not hcmd:
                                 continue
                             log("hindi command (follow-up)")
