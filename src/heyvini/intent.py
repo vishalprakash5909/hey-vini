@@ -8,7 +8,7 @@ import re
 import urllib.request
 
 ACTIONS = {"power_on", "power_off", "open_app", "search", "volume_up", "volume_down", "volume_set",
-           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to", "screen_task", "lights"}
+           "mute", "unmute", "pause", "play", "home", "back", "help", "select", "dpad", "type", "backspace", "enter", "play_title", "restart", "seek", "seek_to", "screen_task", "lights", "fix_request"}
 
 _NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -226,6 +226,8 @@ def parse_rules(text, apps):
     raw = re.sub(r"[^a-z0-9 ]", " ", text.lower())
     raw = re.sub(r"\b(please|vini|vinny|winnie|hey)\b", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
+    if re.fullmatch(r"(?:(?:please )?fix (?:this|that|it|yourself)(?: now)?|(?:that|it) (?:did not|didn t|didnt|does not|doesn t|doesnt) work|(?:that|it) was wrong|you got (?:that|it) wrong|that s not what i asked|that is not what i asked|report (?:this|a problem|a bug|an issue|that)|something (?:is|went) wrong)", raw):
+        return {"action": "fix_request"}              # saved for Claude to fix (see fixreq.py)
     # on-screen navigation (normalize() drops "ok"/"okay", so look at the raw words first)
     lights = parse_lights(raw)
     if lights:

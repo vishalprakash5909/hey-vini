@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import appsync, audio, config, hindi, intent as intents, logtrim, phone, stt, wake
+from . import appsync, audio, config, fixreq, hindi, intent as intents, logtrim, phone, selffix, stt, wake
 from .chat import Chat, looks_like_speech
 from .screen import Screen, Unavailable
 from .lights import Lights
@@ -53,6 +53,8 @@ class Vini:
         self.tv.agent = self.agent
         self.lights = Lights(cfg.get("lights", {}))
         self.multi = stt.Multi(cfg["stt"], log=log, app_dir=config.APP_DIR)      # Hindi + better questions, loaded on demand
+        self.selffix = selffix.SelfFix(cfg.get("selffix", {}), config.APP_DIR, log=log, speak=lambda t: self.speak(t),
+                                       changelog=config.APP_DIR.parents[1] / "claude" / "memory" / "server" / "CHANGELOG.md")
         self.chat = Chat(cfg.get("chat", {}), log=log)      # "ask me anything": Claude with no tools, answers are only spoken
         intents.LIGHT_ROOMS.clear()
         intents.LIGHT_ROOMS.update(self.lights.rooms())
@@ -227,6 +229,15 @@ class Vini:
         log(self.dbg_action(it))                   # the action and its settings (settings only when debug transcripts are on)
         if it["action"] == "play_title":                     # the search takes ~15 s: say so right away
             threading.Thread(target=self.speak, args=(f"Looking for {it['title']}.",), daemon=True).start()
+        if it["action"] == "fix_request":
+            if self.dry:
+                reply = "Noted (test run)."
+            else:
+                reply = fixreq.save(text, config.APP_DIR / "state" / "fix-requests.md")
+                if self.selffix.enabled():
+                    reply = self.selffix.start(text)
+            self.speak(reply)
+            return it
         if it["action"] == "lights":
             self.speak(self.lights.apply(it))
             self.last_action, self.last_time = "lights", time.time()
@@ -481,6 +492,7 @@ def run(cfg, dry_run=False):
     hb = Path(config.APP_DIR.parents[1] / "logs" / "heartbeat" / "hey-vini.txt")
     last_hb = 0.0
     last_block = time.time()
+    threading.Thread(target=lambda: (time.sleep(4), selffix.announce(config.APP_DIR, vini.speak, log)), daemon=True).start()   # result of the last self-fix
     log(f"Hey Vini ready (config {cfg['_path']}, input {dev if dev is not None else 'default'}, dry_run={dry_run})")
 
     def next_segment(timeout):

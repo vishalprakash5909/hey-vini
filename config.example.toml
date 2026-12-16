@@ -85,3 +85,8 @@ port = 8326
 hosts = ["vini.vedassync.in"]     # Host headers accepted; the first one is also the Cloudflare Access audience key
 allow_local = true                # requests from this Mac itself (curl, tests) need no token
 # emails = []                     # empty = every admin in security/access/users.yaml (checked against the Cloudflare Access token)
+
+[selffix]   # "Hey Vini, fix this": Claude fixes Vini's own code (docs/Vini-Self-Fix-Plan.pdf). Vi chose fully automatic on 2026-12-16.
+enabled = false
+bin = "/opt/homebrew/bin/claude"
+timeout_s = 900

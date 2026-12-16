@@ -21,3 +21,8 @@ Run `bin/setup.sh` there (recreates venv and dependencies), pair the microphone,
 ## Phone app (optional, port 8326)
 `[phone] enabled = true` in `config.local.toml` starts the phone server inside the agent (127.0.0.1:8326). The public side (Cloudflare Access app + tunnel route for
 vini.vedassync.in) is described in `apps/8326-vini-phone/docs/SETUP.md`. Moving the drive: nothing extra on the Mac; Cloudflare keeps the route.
+
+## Self-fix (optional)
+`[selffix] enabled = true` in `config.local.toml` (needs `claude` logged in on the Mac, `bin/selftest.sh`, git in this folder). Vini reloads itself with
+`launchctl kickstart -k gui/501/com.vol1.hey-vini` from `bin/selffix-finish.sh`; to let Claude sessions reload it too, add the allow rule
+`Bash(launchctl kickstart -k gui/501/com.vol1.hey-vini)` under `permissions.allow` in `~/.claude/settings.json`. Off: `enabled = false`.

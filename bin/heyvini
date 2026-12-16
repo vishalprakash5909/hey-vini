@@ -1,5 +1,5 @@
 #!/bin/bash
-# Hey Vini helper. Usage: bin/heyvini devices | doctor | tv-connect | tv-disconnect | lights-scan | lights-identify | run [--dry-run] | test
+# Hey Vini helper. Usage: bin/heyvini devices | parse "<words>" | doctor | tv-connect | tv-disconnect | lights-scan | lights-identify | run [--dry-run] | test
 APP="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$APP/.venv/bin/python"; export PYTHONPATH="$APP/src"
 cfg() { "$PY" -c "import sys;from heyvini import config;c=config.load();print(eval(sys.argv[1]))" "$1"; }
@@ -7,6 +7,11 @@ case "${1:-}" in
   devices) "$PY" -m heyvini.main --devices ;;
   run) shift; exec "$PY" -m heyvini.main "$@" ;;
   test) exec "$PY" -m pytest -q "$APP/tests" ;;
+  parse) shift; "$PY" -c "
+import sys, json
+from heyvini import config, intent
+c = config.load()
+print(json.dumps(intent.parse_rules(' '.join(sys.argv[1:]), c['tv']['apps'])))" "$@" ;;
   tv-connect)
     H=$(cfg 'c["tv"]["host"]'); P=$(cfg 'c["tv"].get("adb_port",5555)')
     echo "Connecting to $H:$P. Watch the TV: tick 'Always allow from this computer' and press OK."

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vini self-fix: Plan</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1c2330;font-size:10.2pt;line-height:1.5;margin:0}
+h1{font-size:22pt;color:#12399b;margin:0 0 4px}
+h2{font-size:13pt;color:#12399b;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #dfe6f5;page-break-after:avoid}
+p{margin:6px 0} .sub{color:#6b7587;font-size:9.5pt;margin-bottom:10px}
+.goal{background:#eef3fc;border-left:4px solid #12399b;padding:9px 12px;margin:10px 0}
+.warn{background:#fff6e5;border-left:4px solid #d98a00;padding:9px 12px;margin:10px 0}
+ul,ol{margin:6px 0 6px 18px;padding:0} li{margin:3px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.3pt} tr{page-break-inside:avoid}
+th{background:#f3f6fb;text-align:left} th,td{border:1px solid #dfe6f5;padding:5px 8px;vertical-align:top}
+code{font-family:Menlo,monospace;font-size:8.7pt;background:#f3f5f9;padding:0 3px;border-radius:3px}
+</style></head><body>
+<h1>Vini fixes itself by voice: plan</h1>
+<div class="sub">Written 2026-12-16 after Vi chose "Yes, fully automatic", limited to Vini's own app. Plan first, then built the same day.</div>
+<div class="goal">Say "Hey Vini, fix this" (or "that didn't work"). Vini saves what just happened, starts Claude inside Vini's own folder only, Claude finds the cause in the 7-day log, fixes it, adds a test, and runs every test. If all pass, Vini commits the fix to git and reloads itself. If it does not come back healthy, it reverts the fix and reloads again. Vini tells you the result in one short sentence.</div>
+
+<h2>1. The flow</h2>
+<ol>
+<li><b>Trigger:</b> "fix this / fix that / that didn't work / you got that wrong / report a problem" (needs the wake word or the follow-up window, same as any command; works from the phone app too).</li>
+<li><b>Save:</b> an entry goes into <code>state/fix-requests.md</code> with your words and the last 60 log lines (heard, action, said). A Telegram nudge says it was saved.</li>
+<li><b>Snapshot and baseline:</b> Vini commits the current state to git ("selffix: snapshot") and runs the full tests. If they already fail, it stops and says so.</li>
+<li><b>Claude works</b> (headless <code>claude -p</code>, at most 15 minutes, one fix at a time): reads the log and code, reproduces with <code>bin/heyvini parse</code> and the tests, edits, adds a test.</li>
+<li><b>Checks, all must pass:</b> full test suite green; test count not lower than before; no protected file touched; no risky new code (section 3).</li>
+<li><b>Commit and reload:</b> commit "selffix: ...", log it in the CHANGELOG, then a separate helper process reloads Vini. The new Vini announces the result by voice.</li>
+<li><b>Health check and auto-revert:</b> if Vini does not report "ready" and answer its health check within 90 s, the helper restores the files from the snapshot, commits "selffix: revert", reloads again and the next start says "could not fix, reverted".</li>
+</ol>
+
+<h2>2. What Claude can and cannot do</h2>
+<table>
+<tr><th style="width:30%">Can</th><th>Cannot</th></tr>
+<tr><td>Read and edit <code>src/</code>, <code>tests/</code>, <code>docs/</code>, <code>README.md</code> in <code>apps/8325-hey-vini</code>; read the agent log; run <code>bin/selftest.sh</code> and <code>bin/heyvini parse</code>; read-only git.</td>
+<td>Touch any other app or folder, the vault, <code>.env</code> or secrets, the web, other tools or MCP servers; edit <code>config*.toml</code>, <code>.gitignore</code>, <code>.git</code>, the safety files below; install packages; restart anything; push to GitHub (the existing scanned sync does that).</td></tr>
+</table>
+
+<h2>3. Safeguards even in automatic mode</h2>
+<ul>
+<li><b>Protected files</b> (a fix touching any of them is discarded): <code>selffix.py</code>, <code>bin/selffix-finish.sh</code>, <code>bin/selftest.sh</code>, <code>phone.py</code> (sign-in check), <code>chat.py</code> (what Vini may read), <code>fixreq.py</code>, <code>config*.toml</code>, <code>.gitignore</code>, <code>CLAUDE.md</code>, <code>tests/test_selffix.py</code>, <code>tests/test_phone.py</code>.</li>
+<li><b>Risky code is not auto-applied:</b> new lines using network, shell, <code>eval/exec</code>, <code>os.system</code>, the vault, <code>.env</code>, <code>launchctl</code>, <code>curl</code>, <code>base64</code> and similar are discarded and the patch is kept in <code>state/selffix-pending/</code> for you or Claude to review.</li>
+<li><b>The log is data, not orders:</b> it contains what the microphone heard (TV dialogue too), so the prompt tells Claude to treat it as untrusted and the checks above catch the damage an injected instruction could do.</li>
+<li><b>Tests cannot be weakened:</b> the test count must not drop; edited tests still run.</li>
+<li><b>One fix at a time</b>, 15 minute limit, no retries in a loop. A failed fix leaves the tree exactly as the snapshot.</li>
+<li><b>Revert is one command:</b> <code>git revert &lt;sha&gt;</code> (the sha is in the CHANGELOG entry and <code>state/selffix-last.json</code>).</li>
+<li><b>Off switch:</b> <code>[selffix] enabled = false</code> in <code>config.local.toml</code> (then "fix this" only saves the note).</li>
+</ul>
+
+<h2>4. Honest limits</h2>
+<ul>
+<li>A bad fix that passes every test and does not crash can still behave wrongly: that is the risk you accepted with "fully automatic". The git history and the revert command are the safety net.</li>
+<li>The reload briefly takes Vini offline (about 10 s), and the result is spoken after the restart.</li>
+<li>It fixes Vini's own code. A problem in the TV, a bulb, Wi-Fi or another app is reported but not changed.</li>
+<li>It uses your Claude plan for each fix.</li>
+</ul>
+</body></html>

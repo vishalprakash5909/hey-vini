@@ -29,3 +29,9 @@ Power-on from standby is not guaranteed (needs the TV's Wake-on-LAN/network stan
 Cloudflare tunnel behind Cloudflare Access (email one-time code, admins only; the server also verifies the Access token). The phone records 16 kHz audio, the Mac
 understands it with the same Whisper models and runs the same Vini brain (TV, lights, Hindi, Claude chat); replies come back as text and the phone speaks them.
 Registered as app `8326-vini-phone` (guide: `apps/8326-vini-phone/docs/`).
+
+## Self-fix by voice (2026-12-16)
+"Hey Vini, fix this" (or "that didn't work", "you got that wrong", "report a problem") saves the request and the last log lines to `state/fix-requests.md`,
+then (config `[selffix] enabled`) runs Claude inside this folder only: it finds the cause in the 7-day log, fixes it, adds a test and runs all tests.
+If they pass the fix is committed (`selffix: ...`) and Vini reloads itself; if it does not come back healthy within 90 s the fix is reverted and Vini reloads again.
+Risky code, protected files and fewer tests are refused. Plan and limits: `docs/Vini-Self-Fix-Plan.pdf`. Revert by hand: `git revert <sha>`.
