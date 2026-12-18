@@ -13,8 +13,8 @@ NAME = r"(?:v[iey]+n+[iey]+|w[iey]+n+[iey]+|veeni|विनी|वीनी|व�
 SLEEP_EN = (r"(?:shut\s?up|be quiet|quiet down|good\s?bye|bye bye|take (?:a |some )?(?:break|rest)|go (?:offline|to sleep|silent)|"
             r"stop listening|go to rest|sleep now|rest now|mute yourself)")
 SLEEP_HI = r"(?:chup|choop|chhup|chup\s?ho|chup\s?raho|chup\s?karo|चुप|चुप\s?हो|चुप\s?रहो|चुप\s?करो|so\s?ja+o|so\s?ja+|सो\s?जाओ|सो\s?जा|आराम\s?करो|aaraam\s?karo|aram\s?karo)"
-WAKE_EN = (r"(?:activate|reactivate|come back|good morning|welcome back|wake up|wake|go online|back online|i'?m back|are you there|"
-           r"hello again|rise and shine)")
+WAKE_EN = (r"(?:activate|activated|reactivate|come(?:s)? (?:on )?back|good morning|welcome back|w[ae]ke? ?up|wake|v[ie]kk?op|vekk?op|go online|back online|"
+           r"i'?m back|are you there|hello again|rise and shine|you can (?:talk|speak) now)")
 WAKE_HI = r"(?:वापस\s?आओ|उठो|जागो|जाग\s?जाओ|उठ\s?जाओ|wapas\s?aao|uth\s?jao|jaago|uth\s?ja+o|सुप्रभात|suprabhat|नमस्ते|namaste)"
 
 SLEEP_REPLIES_EN = [
@@ -81,6 +81,19 @@ def classify(text, named=False):
     return None, "en"
 
 
+def _near_wake(text):
+    """The activate side is forgiving (Vi, 2026-12-19: "I hope that comes back, Vini" and "Have a good work. Come back Vini" were not enough):
+    waking her wrongly costs nothing, a missed wake leaves Vi talking to a silent assistant. The phrase and the name must be within 3 words."""
+    t = _norm(text)
+    if not t or len(t.split()) > 12:
+        return None
+    for lang, pat in (("en", WAKE_EN), ("hi", WAKE_HI)):
+        gap = r"(?:\s+\S+){0,3}?\s+"
+        if re.search(rf"(?<!\S){NAME}(?!\S){gap}{pat}(?!\S)|(?<!\S){pat}(?!\S){gap}{NAME}(?!\S)|(?<!\S){NAME}\s+{pat}|{pat}\s+{NAME}", t):
+            return lang
+    return None
+
+
 class Rest:
     def __init__(self, path, log=print, rng=None):
         self.path, self.log, self.rng = (Path(path) if path else None), log, rng or random.Random()
@@ -104,6 +117,10 @@ class Rest:
         """Handle `text`. Returns the line to speak when the mode changed, "" if it was an activate/rest phrase that changes nothing,
         or None when the text is not a rest/activate phrase at all."""
         kind, lang = classify(text, named)
+        if self.asleep and kind is None:
+            near = _near_wake(text)
+            if near:
+                kind, lang = "wake", near
         if kind == "sleep" and not self.asleep:
             self.asleep = True
             self._save()
@@ -117,3 +134,8 @@ class Rest:
         if kind:
             return ""                                   # "good morning Vini" while awake, or "shut up Vini" while already resting: nothing to do
         return None
+
+
+def hears_name(text):
+    """True when the sentence contains her name (used for a soft 'I am resting' sound)."""
+    return bool(re.search(rf"(?<![a-z\u0900-\u097F]){NAME}(?![a-z\u0900-\u097F])", _norm(text)))

@@ -109,3 +109,29 @@ def test_no_follow_up_window_stays_open_after_going_to_rest():
     segs = iter(["seg2", "seg3", "seg4"])
     v.on_segment("s", lambda t: next(segs, None))
     assert v.rest.asleep and spoken == [spoken[0]] and spoken[0] in rest.SLEEP_REPLIES_EN
+
+
+@pytest.mark.parametrize("t", ["I hope that comes back, Vini.", "Have a good work. Come back Vini.", "Vini Vekkop.", "Vikkop Vini.", "Vini Namaste.", "Come on back Vini please", "Vini, wake up"])
+def test_a_resting_vini_wakes_on_the_real_mis_hearings_from_the_log(t, tmp_path):
+    r = rest.Rest(None, log=lambda m: None); r.asleep = True
+    assert r.check(t) and not r.asleep, t
+
+
+@pytest.mark.parametrize("t", ["Stop it, Vini.", "Vini.", "I think it's a little dark area.", "Vini, what is the weather like today in the city of London tomorrow"])
+def test_a_resting_vini_stays_asleep_for_other_talk(t):
+    r = rest.Rest(None, log=lambda m: None); r.asleep = True
+    assert r.check(t) is None and r.asleep
+
+
+def test_awake_vini_does_not_react_to_the_forgiving_wake_phrases():
+    r = rest.Rest(None, log=lambda m: None)
+    assert r.check("I hope that comes back, Vini.") is None
+
+
+def test_resting_vini_beeps_softly_when_she_hears_her_name_but_never_speaks():
+    v, spoken, f = vini(["Vini, what time is it", "Vini hello"])
+    sounds = []
+    v.sound = sounds.append
+    v.rest.asleep = True
+    v.on_segment("s", lambda t: None); v.on_segment("s", lambda t: None)
+    assert sounds == ["rest"] and spoken == []          # one soft sound (rate-limited), no speech, no action

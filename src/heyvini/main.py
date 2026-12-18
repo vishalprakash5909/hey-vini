@@ -110,7 +110,7 @@ class Vini:
 
     def sound(self, kind):
         """Short system sounds are instant: wake = 'listening', ack = 'done', end = 'stopped listening'."""
-        name = self.cfg.get("sounds", {}).get(kind, {"wake": "Tink", "ack": "Pop", "end": "Submarine"}[kind])
+        name = self.cfg.get("sounds", {}).get(kind, {"wake": "Tink", "ack": "Pop", "end": "Submarine", "rest": "Funk"}[kind])
         if not name or self.cap is not None:
             return
         if self.dry:
@@ -399,6 +399,9 @@ class Vini:
         if self.rest_gate(heard):
             return True
         if self.rest_enabled and self.rest.asleep:
+            if restmode.hears_name(heard) and time.time() - getattr(self, "rest_beep", 0) > 20:
+                self.rest_beep = time.time()
+                self.sound("rest")                  # a soft "Funk": she heard her name but is resting (say "activate Vini"); not spoken, so no sound loop
             return False                            # resting: heard and logged above, nothing else happens (no wake chime, no TV ducking, no actions)
         if self.maybe_cancel(heard):
             return True
