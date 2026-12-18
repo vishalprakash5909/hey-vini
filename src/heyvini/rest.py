@@ -13,9 +13,9 @@ NAME = r"(?:v[iey]+n+[iey]+|w[iey]+n+[iey]+|veeni|विनी|वीनी|व�
 SLEEP_EN = (r"(?:shut\s?up|be quiet|quiet down|good\s?bye|bye bye|take (?:a |some )?(?:break|rest)|go (?:offline|to sleep|silent)|"
             r"stop listening|go to rest|sleep now|rest now|mute yourself)")
 SLEEP_HI = r"(?:chup|choop|chhup|chup\s?ho|chup\s?raho|chup\s?karo|चुप|चुप\s?हो|चुप\s?रहो|चुप\s?करो|so\s?ja+o|so\s?ja+|सो\s?जाओ|सो\s?जा|आराम\s?करो|aaraam\s?karo|aram\s?karo)"
-WAKE_EN = (r"(?:activate|activated|reactivate|come(?:s)? (?:on )?back|good morning|welcome back|w[ae]ke? ?up|wake|v[ie]kk?op|vekk?op|go online|back online|"
+WAKE_EN = (r"(?:activate|activated|reactivate|come(?:s)? (?:on )?back|good morning|welcome back|w[ae]ke? ?up|wake|v[ie]kk?op|vekk?op|go online|back online|online|"
            r"i'?m back|are you there|hello again|rise and shine|you can (?:talk|speak) now)")
-WAKE_HI = r"(?:वापस\s?आओ|उठो|जागो|जाग\s?जाओ|उठ\s?जाओ|wapas\s?aao|uth\s?jao|jaago|uth\s?ja+o|सुप्रभात|suprabhat|नमस्ते|namaste)"
+WAKE_HI = r"(?:वापस\s?आओ|उठो|उठ\s?जाओ|उठ\s?जा|जागो|जाग\s?जाओ|जाग\s?जा|वापस\s?आ\s?जाओ|wapas\s?aa?o|uth\s?ja+o|uth\s?ja|utho|jaa?go|jag\s?ja+o|jag\s?ja|सुप्रभात|suprabhat|नमस्ते|namaste|namaskar|नमस्कार)"
 
 SLEEP_REPLIES_EN = [
     "Alright Vi, I am going to take some rest now. I'll be back whenever you need me.",

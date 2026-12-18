@@ -135,3 +135,21 @@ def test_resting_vini_beeps_softly_when_she_hears_her_name_but_never_speaks():
     v.rest.asleep = True
     v.on_segment("s", lambda t: None); v.on_segment("s", lambda t: None)
     assert sounds == ["rest"] and spoken == []          # one soft sound (rate-limited), no speech, no action
+
+
+@pytest.mark.parametrize("t", ["Vini jago", "Vini uth jao", "Vini utho", "Vini uthjao", "Vini online", "Namaste Vini", "Vini namaste", "जागो विनी", "उठो विनी", "विनी जागो", "विनी उठो", "Vini jaago", "Vinny jag jao"])
+def test_the_easy_wake_phrases_wake_a_resting_vini(t):
+    r = rest.Rest(None, log=lambda m: None); r.asleep = True
+    assert r.check(t) and not r.asleep, t
+
+
+@pytest.mark.parametrize("t", ["Vini jago", "Namaste Vini", "विनी जागो", "Vini online"])
+def test_the_easy_wake_phrases_never_put_her_to_rest(t):
+    r = rest.Rest(None, log=lambda m: None)
+    assert r.check(t) in ("", None) and not r.asleep
+
+
+@pytest.mark.parametrize("t", ["Vini go online please", "good bye", "he went online yesterday"])
+def test_rest_phrases_stay_strict(t):
+    r = rest.Rest(None, log=lambda m: None)
+    assert r.check(t) in ("", None) and not r.asleep
