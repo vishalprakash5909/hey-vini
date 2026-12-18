@@ -93,3 +93,6 @@ allow_local = true                # requests from this Mac itself (curl, tests) 
 enabled = false
 bin = "/opt/homebrew/bin/claude"
 timeout_s = 900
+
+[rest]   # "shut up Vini" / "good bye Vini" / "Vini chup": rest mode (listens and logs, no actions); "activate Vini" / "good morning Vini": back. Kept in state/rest.json
+enabled = true

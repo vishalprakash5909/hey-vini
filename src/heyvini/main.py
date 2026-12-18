@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import appsync, audio, config, fixreq, hindi, intent as intents, logtrim, phone, selffix, stt, wake
+from . import appsync, audio, config, fixreq, hindi, intent as intents, logtrim, phone, rest as restmode, selffix, stt, wake
 from .chat import Chat, looks_like_speech
 from .screen import Screen, Unavailable
 from .lights import Lights
@@ -37,7 +37,15 @@ class Vini:
 
         self.cap = None                         # while the phone app asks something, answers are collected here, not spoken on the Mac
 
+        rcfg = cfg.get("rest", {})
+        self.rest = restmode.Rest(None if dry_run or not rcfg.get("enabled", True) else Path(rcfg.get("state", config.APP_DIR / "state" / "rest.json")), log)
+        self.rest_enabled = bool(rcfg.get("enabled", True))
+        self.rest_speaking = False
+
         def speak_and_remember(t):
+            if self.cap is None and self.rest.asleep and not self.rest_speaking:     # resting: no answers on the Mac, only the log
+                self.dbg_said("suppressed-rest", t)
+                return
             if self.cap is not None:
                 self.cap.append(t)
                 self.dbg_said("phone", t)
@@ -199,6 +207,8 @@ class Vini:
                 self.speak("Sorry, I didn't get that.")
             return None
         text = self.hear_again(audio, text)
+        if after_wake and self.cap is None and self.rest_gate(text, named=True):      # said in Hindi: "विनी चुप", "सो जाओ"
+            return {"action": "rest"}
         cmd = hindi.to_command(text)
         if cmd and intents.parse(cmd, self.apps, None):
             log("hindi command")
@@ -219,6 +229,8 @@ class Vini:
 
     def handle_command(self, text, after_wake=True, audio=None):
         self.dbg("command", text)
+        if after_wake and self.cap is None and self.rest_gate(text, named=True):      # "Hey Vini" ... "good bye" / "chup" / "so jao"
+            return {"action": "rest"}
         if self.tv.pending:                                 # "Which one?" is waiting for an answer
             reply = self.tv.pick_provider(text)
             if reply:
@@ -342,6 +354,21 @@ class Vini:
         self.speak("Okay, cancelled.")
         return True
 
+    def rest_gate(self, text, named=False):
+        """Rest mode (rest.py). True when `text` was a rest/activate phrase (the reply is spoken); False when it is something else."""
+        if not self.rest_enabled:
+            return False
+        reply = self.rest.check(text, named)
+        if reply is None:
+            return False
+        if reply:
+            self.rest_speaking = True
+            try:
+                self.speak(reply)
+            finally:
+                self.rest_speaking = False
+        return True
+
     def listen_mode(self):
         """[wake] mode (2026-12-18, after movie sound muted the TV and switched the lights by itself):
         "default"     follow-up window and ambient commands as before;
@@ -369,6 +396,10 @@ class Vini:
         self.dbg("segment", heard)
         if self.is_own_voice(heard):
             return False
+        if self.rest_gate(heard):
+            return True
+        if self.rest_enabled and self.rest.asleep:
+            return False                            # resting: heard and logged above, nothing else happens (no wake chime, no TV ducking, no actions)
         if self.maybe_cancel(heard):
             return True
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
@@ -430,6 +461,9 @@ class Vini:
                     self.dbg("followup", text)
                     if self.is_own_voice(text):
                         continue
+                    if self.rest_gate(text):
+                        done = False                      # "shut up Vini" inside the window: resting now, the window closes
+                        break
                     if self.maybe_cancel(text):
                         deadline = time.time() + win
                         continue

@@ -35,3 +35,7 @@ Registered as app `8326-vini-phone` (guide: `apps/8326-vini-phone/docs/`).
 then (config `[selffix] enabled`) runs Claude inside this folder only: it finds the cause in the 7-day log, fixes it, adds a test and runs all tests.
 If they pass the fix is committed (`selffix: ...`) and Vini reloads itself; if it does not come back healthy within 90 s the fix is reverted and Vini reloads again.
 Risky code, protected files and fewer tests are refused. Plan and limits: `docs/Vini-Self-Fix-Plan.pdf`. Revert by hand: `git revert <sha>`.
+
+## Rest mode (2026-12-18)
+"Shut up Vini", "good bye Vini", "Vini go offline", "Vini chup", "so jao" put Vini to rest: she still listens and logs everything but takes no actions and gives no answers.
+"Activate Vini", "come back Vini", "good morning Vini", "welcome back Vini" wake her. The mode survives restarts (`state/rest.json`); the phone app still works.
