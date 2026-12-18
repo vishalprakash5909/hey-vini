@@ -453,6 +453,8 @@ class Vini:
                 deadline = time.time() + win
                 armed = 0.0
                 while done and win > 0:
+                    if self.rest_enabled and self.rest.asleep:
+                        break                             # resting: no follow-up window (rest started by "Hey Vini ... go offline")
                     left = deadline - time.time()
                     nxt = next_segment(left) if left > 0.3 else None
                     if nxt is None:

@@ -101,3 +101,11 @@ def test_late_answers_are_not_spoken_while_resting_but_the_phone_still_works():
     assert spoken == []
     said, it = v.phone_say("volume up")
     assert said == "Volume up."
+
+
+def test_no_follow_up_window_stays_open_after_going_to_rest():
+    # the real log (23:25): "Vini" ... "Go offline." rested, but the 30 s window kept listening; a command in it would have run
+    v, spoken, f = vini(["hey vini", "go offline", "volume up", "volume up"])
+    segs = iter(["seg2", "seg3", "seg4"])
+    v.on_segment("s", lambda t: next(segs, None))
+    assert v.rest.asleep and spoken == [spoken[0]] and spoken[0] in rest.SLEEP_REPLIES_EN
