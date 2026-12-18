@@ -192,6 +192,14 @@ class TV:
     # -- playback position (from the TV's media session) ----------------------------------------
     SEEK_STEP = 10      # seconds per left/right key in the players tested (Hotstar)
 
+    def media_state(self):
+        """"PLAYING" | "PAUSED" | "BUFFERING" | "IDLE" (reachable, nothing playing: menu or screen off) | "UNKNOWN" (TV did not answer)."""
+        code, out = self._adb("shell", "dumpsys media_session", timeout=12)
+        if code != 0:
+            return "UNKNOWN"
+        m = re.search(r"state=(PLAYING|PAUSED|BUFFERING)\(\d\)", out)
+        return m.group(1) if m else "IDLE"
+
     def playback(self):
         """(state, position in seconds right now, speed) of the playing/paused/buffering media, or None.
         The TV reports the position as of its last update, so add the time since then (TV uptime clock)."""

@@ -156,7 +156,7 @@ class Vini:
         except TypeError:
             secs = 0.0
         hi = ""
-        if secs <= float(self.cfg["stt"].get("hindi_pass_max_s", 10)):
+        if secs <= float(self.cfg["stt"].get("hindi_pass_max_s", 10)) and not hindi.looks_like_tv_talk(text) and not hindi.is_sound_label(text):
             hi = hindi.strip_wake(self.multi.transcribe(audio, rate, language="hi", prompt=hindi.HINDI_PROMPT))
             if hi:
                 self.dbg("multi-hi", hi)
@@ -178,7 +178,7 @@ class Vini:
         Only a known Hindi command is ever acted on, so TV chatter does nothing. Returns the English command or None."""
         if audio is None or not self.multi.available():
             return None
-        if hindi.looks_like_tv_talk(english):                # a real English sentence is TV dialogue (Vi, 2026-12-16: "lights off without my saying")
+        if hindi.looks_like_tv_talk(english) or hindi.is_sound_label(english):                # a real English sentence is TV dialogue (Vi, 2026-12-16: "lights off without my saying")
             return None
         rate = int(self.cfg["audio"]["sample_rate"])
         if len(audio) / float(rate) > float(self.cfg["stt"].get("hindi_pass_max_s", 10)):
@@ -342,6 +342,26 @@ class Vini:
         self.speak("Okay, cancelled.")
         return True
 
+    def listen_mode(self):
+        """[wake] mode (2026-12-18, after movie sound muted the TV and switched the lights by itself):
+        "default"     follow-up window and ambient commands as before;
+        "tv_playing"  while the TV is PLAYING every command needs "Hey Vini": no follow-up window, no ambient seek/restart; when the TV is
+                      paused, idle or off the follow-up and ambient commands work (a failed TV check counts as playing: safe side);
+        "strict"      "Hey Vini" before every command, always."""
+        return str(self.cfg.get("wake", {}).get("mode", "default"))
+
+    def ambient_ok(self):
+        """May a command without the wake word act right now? (Unknown TV state counts as playing: the safe side.)"""
+        mode = self.listen_mode()
+        if mode == "strict":
+            return False
+        if mode == "tv_playing":
+            try:
+                return self.tv.media_state() in ("PAUSED", "IDLE")
+            except Exception:
+                return False
+        return True
+
     def on_segment(self, seg, next_segment):
         """next_segment(timeout_s) -> audio or None; used to wait for the command after the wake phrase."""
         self.multi.reap()                           # unload the big model after a quiet spell
@@ -354,6 +374,8 @@ class Vini:
         woke, rest = wake.match_wake(heard, self.cfg["wake"]["phrases"])
         ambient = False
         if not woke:
+            if not self.ambient_ok():
+                return False                          # mode says: "Hey Vini" first
             # Playback commands that TV dialogue almost never contains work without "Hey Vini" (Vi, 2026-12-15).
             allowed = set(self.cfg["wake"].get("ambient_actions", ["restart", "seek", "seek_to"]))
             it = intents.parse_rules(heard, self.apps) if heard.strip() else None
@@ -395,6 +417,8 @@ class Vini:
                 # without "Hey Vini". Only a command that parses is acted on (TV dialogue is ignored silently);
                 # each success restarts the window.
                 win = float(self.cfg["wake"].get("followup_s", 5))
+                if not self.ambient_ok():
+                    win = 0.0                         # no follow-up window in strict mode or while the TV plays
                 deadline = time.time() + win
                 armed = 0.0
                 while done and win > 0:
@@ -424,7 +448,7 @@ class Vini:
                     if it is None:
                         # unknown words: when Vi just called Vini, or while a conversation with Claude is running
                         if not (self.chat.enabled and (addressed or self.chat.active()) and looks_like_speech(text, addressed)):
-                            hcmd = self.hindi_followup(nxt, text)
+                            hcmd = self.hindi_followup(nxt, text) if self.cfg["stt"].get("hindi_followup", False) else None   # off: movie sound made it mute / dim by itself (2026-12-18)
                             if not hcmd:
                                 continue
                             log("hindi command (follow-up)")

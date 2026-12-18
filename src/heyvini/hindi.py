@@ -147,11 +147,16 @@ def strip_wake(text):
 HINDI_PROMPT = "हे विनी, टीवी बंद करो। लाइट बंद करो। किचन की लाइट चालू करो। आवाज़ बढ़ाओ। आवाज़ कम करो। यूट्यूब खोलो। नेटफ्लिक्स चलाओ।"
 
 
-def looks_like_tv_talk(english):
+def is_sound_label(text):
+    """"[Music]", "[Sigh]", "(applause)": Whisper's label for non-speech. The Hindi prompt turns such noise into "आवाज़ बंद करो" (2026-12-18)."""
+    return bool(re.fullmatch(r"\s*[\[\(][^\]\)]*[\]\)]\W*", text or ""))
+
+
+def looks_like_tv_talk(english, min_words=4):
     """True when the quick English pass heard a real English sentence (4+ plain words): that is TV dialogue, not a mis-heard Hindi command
     (the English model turns a Hindi command into 1-3 odd words, e.g. "Vazbaral")."""
     words = re.findall(r"[A-Za-z']+", english or "")
-    return len(words) >= 4
+    return len(words) >= min_words
 
 
 def looks_hallucinated(hindi_text):

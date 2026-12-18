@@ -286,6 +286,7 @@ def test_hindi_command_said_without_the_wake_word_inside_the_followup_window():
     # the real log: "Lights Bandhguru." (Vi said "light band karo") was ignored in the follow-up window
     v, spoken, f = make(["hey vini volume up", "Aavaz kam karo."])         # (a lights command would try the real bulbs' network, so use volume)
     v.multi = FakeMulti(["आवाज़ कम करो"])
+    v.cfg["stt"]["hindi_followup"] = True                       # off by default since 2026-12-18 (movie sound made it act by itself)
     segs = iter(["a", None])
     v.on_segment("seg", lambda t: next(segs))
     assert spoken == ["Volume up.", "Volume down."] and v.chat.asked == []
@@ -326,3 +327,54 @@ def test_the_log_keeps_what_vini_did_and_answered_when_debug_transcripts_are_on(
     v.handle_command("volume up")
     out = capsys.readouterr().out
     assert "action=volume_up" in out and "{'steps'" not in out and "said[" not in out
+
+
+def test_hindi_in_the_followup_window_is_off_by_default_so_movie_sound_cannot_act():
+    v, spoken, f = make(["hey vini volume up", "[Music]"])
+    v.multi = FakeMulti(["आवाज़ बंद करो।"])                      # what Whisper invents from music when primed with Hindi commands
+    segs = iter(["a", None])
+    v.on_segment("seg", lambda t: next(segs))
+    assert spoken == ["Volume up."] and v.multi.calls == []
+
+
+# ---- listen modes (2026-12-18): replay of what movie sound did, with the "Hey Vini only while the TV plays" and "always" modes
+
+def _mode(mode, media):
+    v, spoken, f = make(["hey vini volume up", "Aavaz kam karo.", "volume up"])
+    v.cfg["wake"] = {**v.cfg["wake"], "mode": mode}
+    v.tv.media_state = lambda: media
+    return v, spoken
+
+
+def test_default_mode_keeps_the_followup_window():
+    v, spoken = _mode("default", "PLAYING")
+    assert v.ambient_ok()
+
+
+def test_tv_playing_mode_needs_the_wake_word_while_the_movie_plays():
+    for media in ("PLAYING", "BUFFERING", "UNKNOWN"):
+        v, spoken = _mode("tv_playing", media)
+        assert not v.ambient_ok(), media
+    for media in ("PAUSED", "IDLE"):
+        v, spoken = _mode("tv_playing", media)
+        assert v.ambient_ok(), media
+
+
+def test_strict_mode_always_needs_the_wake_word():
+    for media in ("PLAYING", "PAUSED", "IDLE"):
+        v, spoken = _mode("strict", media)
+        assert not v.ambient_ok()
+
+
+def test_movie_dialogue_without_the_wake_word_does_nothing_while_the_movie_plays():
+    for mode in ("tv_playing", "strict"):
+        v, spoken = _mode(mode, "PLAYING")
+        v.transcribe = lambda a: "skip back thirty seconds"           # an ambient command in dialogue ("seek")
+        assert v.on_segment("seg", lambda t: None) is False and spoken == []
+
+
+def test_after_a_command_there_is_no_followup_window_while_the_movie_plays():
+    v, spoken = _mode("tv_playing", "PLAYING")
+    segs = iter(["a"])
+    v.on_segment("seg", lambda t: next(segs, None))
+    assert spoken == ["Volume up."]                                   # the follow-up clip "Aavaz kam karo." was never listened to

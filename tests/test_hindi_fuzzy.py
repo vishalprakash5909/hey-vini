@@ -34,3 +34,10 @@ def test_a_bare_app_name_in_the_follow_up_window_is_ignored_but_a_phrase_works()
     it = {"action": "open_app", "app": "sonyliv"}
     assert v.too_ambiguous(it, "Sony.") and v.too_ambiguous(it, "Netflix")
     assert not v.too_ambiguous(it, "open Sony Liv") and not v.too_ambiguous(it, "Open Netflix") and not v.too_ambiguous(it, "launch youtube")
+
+
+def test_sound_labels_and_short_english_never_start_the_hindi_pass():
+    for t in ["[Music]", "[Sigh]", "(applause)", "[whooshing]"]:
+        assert hindi.is_sound_label(t), t
+    assert not hindi.is_sound_label("Vazbaral.") and not hindi.is_sound_label("")
+    assert hindi.looks_like_tv_talk("in the last five minutes") and not hindi.looks_like_tv_talk("excuse me")
