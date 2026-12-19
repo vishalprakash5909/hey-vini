@@ -117,9 +117,25 @@ def apps_scope(cfg, root=ROOT):
     deny += [f"Read(/{root}/apps/{n}/**)" for n in private]
     deny += ["Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"]
     note = ("Private, not readable: " + ", ".join(private) + ". ") if private else ""
-    return {"allow": allow, "deny": deny, "cwd": str(apps_dir), "private": private,
+    return {"allow": allow, "deny": deny, "cwd": str(apps_dir), "private": private, "names": [n for n in names if n not in private],
             "prompt": APPS_PROMPT.format(root=root, helpers="; ".join(helpers) or "none yet", apps=", ".join(n for n in names if n not in private),
                                          private_note=note)}
+
+
+APP_WORDS = re.compile(r"\b(my|mine|our|ours|app|apps|server|docker|container|containers|log|logs|status|running|disk|storage|memory|expense|expenses|spend|spent|spending|money|"
+                       r"balance|budget|trading|trade|portfolio|stock|stocks|car|cars|photo|photos|document|documents|doc|docs|report|reports|medical|lab|idea|ideas|note|notes|"
+                       r"tunnel|cloudflare|heartbeat|certificate|cert|backup|database|dashboard|vault|alert|alerts|jellyfin|paperless|tv|lights?|vini|home server|"
+                       r"how many|how much did|what did i|did i|have i|do i have|is it up|is it down)\b", re.I)
+
+
+def needs_apps(question, app_names=()):
+    """True when the question may be about Vi's own apps / data / server (then Claude gets the read-only app tools; slower, 5-15 s).
+    General questions ("why is the sky blue") skip the tools and use the fast model (about 2 s). When unsure the answer is True."""
+    q = (question or "").lower()
+    if APP_WORDS.search(q):
+        return True
+    words = set(re.findall(r"[a-z0-9]+", q))
+    return any(w and len(w) > 3 and w in words for n in app_names for w in re.split(r"[-_ ]", re.sub(r"^\d+-", "", n.lower())))
 
 
 class Chat:
@@ -143,6 +159,10 @@ class Chat:
         self.history = [h for h in self.history if now - h[0] <= keep][-6:]
         return self.history
 
+    def _recent_used_apps(self):
+        """A follow-up to an answer that used the apps ("and last month?") stays in apps mode."""
+        return bool(self.history) and getattr(self, "last_fast", True) is False and self.active()
+
     def _prompt(self, q):
         lines = []
         for _, hq, ha in self._recent():
@@ -155,13 +175,19 @@ class Chat:
         q = clean_question(text)
         self.last_error = ""
         sc = apps_scope(self.cfg)
+        fast = False
+        if sc and self.cfg.get("fast_path", True):                 # general question: no tools, fast model (2 s instead of 5-15 s)
+            if not needs_apps(q, sc.get("names", [])) and not self._recent_used_apps():
+                sc, fast = None, True
         cmd = [self.cfg.get("bin", "claude"), "-p", "--output-format", "json", "--strict-mcp-config",
                "--mcp-config", '{"mcpServers":{}}', "--tools", "Bash,Read,Grep,Glob" if sc else "", "--disable-slash-commands",
                "--no-session-persistence", "--setting-sources", "", "--system-prompt", SYSTEM + (" " + sc["prompt"] if sc else "")]
         if sc:
             cmd += ["--allowedTools", *sc["allow"], "--disallowedTools", *sc["deny"]]
-        if self.cfg.get("model"):
-            cmd += ["--model", self.cfg["model"]]
+        model = (self.cfg.get("fast_model", "claude-haiku-5-5") if fast else self.cfg.get("model"))
+        if model:
+            cmd += ["--model", model]
+        self.last_fast = fast
         try:
             cwd = sc["cwd"] if sc else str(self.folder)
             self.folder.mkdir(parents=True, exist_ok=True)

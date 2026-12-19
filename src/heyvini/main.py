@@ -26,13 +26,24 @@ def log(msg):
 NAV_ACTIONS = {"open_app", "select", "dpad", "home", "back", "search"}
 
 
+def timed(stage, fn):
+    """Log how long a stage took, in ms (Vi, 2026-12-19: "it feels slow today": every stage is now measured in the log as timing[stage])."""
+    def wrapper(*a, **k):
+        t0 = time.time()
+        try:
+            return fn(*a, **k)
+        finally:
+            log(f"timing[{stage}]: {int((time.time() - t0) * 1000)}ms")
+    return wrapper
+
+
 class Vini:
     def __init__(self, cfg, dry_run=False, transcribe=None, speak=None):
         self.cfg, self.dry = cfg, dry_run
         self.tv = TV(cfg["tv"], dry_run=dry_run, log=log)
         self.apps = self.tv.apps            # one shared dict: the sync thread adds apps found on the TV
-        self.transcribe = transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"]))
-        raw_speak = speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log, cfg["reply"].get("hindi_voice", "Lekha")))
+        self.transcribe = timed("stt-quick", transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"])))
+        raw_speak = timed("say", speak or (lambda t: say(t, cfg["reply"].get("voice", ""), dry_run, log, cfg["reply"].get("hindi_voice", "Lekha"))))
         self.said = deque(maxlen=12)            # what Vini said recently, to ignore its own voice picked up by the mic
 
         self.cap = None                         # while the phone app asks something, answers are collected here, not spoken on the Mac
@@ -64,6 +75,7 @@ class Vini:
         self.selffix = selffix.SelfFix(cfg.get("selffix", {}), config.APP_DIR, log=log, speak=lambda t: self.speak(t),
                                        changelog=config.APP_DIR.parents[1] / "claude" / "memory" / "server" / "CHANGELOG.md")
         self.chat = Chat(cfg.get("chat", {}), log=log)      # "ask me anything": Claude with no tools, answers are only spoken
+        self.chat.ask = timed("claude", self.chat.ask)
         intents.LIGHT_ROOMS.clear()
         intents.LIGHT_ROOMS.update(self.lights.rooms())
         self.last_action, self.last_time = None, 0.0
@@ -153,10 +165,19 @@ class Vini:
             log(f"heard[{label}]: {text}")
 
     def hear_again(self, audio, text):
+        t0 = time.time()
+        try:
+            return self._hear_again(audio, text)
+        finally:
+            log(f"timing[multi]: {int((time.time() - t0) * 1000)}ms")
+
+    def _hear_again(self, audio, text):
         """Listen to the same clip again with the bigger multilingual model. Returns better words, or `text`.
         Short clips are tried as Hindi first (language hi + a Hindi prompt: measured to turn "light band karo" into "लाइट बंद करो");
         if that is not a known Hindi command, the clip is heard again with the language auto-detected (questions, English)."""
         if audio is None or not self.multi.available():
+            return text
+        if hindi.clearly_english(text):                      # a plain English sentence is already right: skip the big model (saves 1-8 s)
             return text
         rate = int(self.cfg["audio"]["sample_rate"])
         try:

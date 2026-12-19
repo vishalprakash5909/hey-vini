@@ -22,7 +22,7 @@ whisper_bin = "/opt/homebrew/bin/whisper-cli"
 model = "models/ggml-base.en.bin"
 multi_model = "models/ggml-large-v3-turbo-q5_0.bin"
 multi_model_fallback = "models/ggml-small.bin"   # Hindi + English for questions (loaded on demand, unloaded after multi_idle_s); missing file = off
-multi_idle_s = 300
+multi_idle_s = 1800   # keep the big model loaded 30 min (a cold load took 6-30 s on 2026-12-19)
 hindi_followup = false   # Hindi without "Hey Vini": off, movie sound triggered mute/lights (2026-12-18)
 multi_language = "auto"
 vocab = ["Darshan Raval", "Arijit Singh", "Netflix", "YouTube", "Crunchyroll", "Prime Video", "Hotstar", "Zee5", "Sony LIV", "Jio TV"]   # names you ask for often: add more   # names you ask for often: add more

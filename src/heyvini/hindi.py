@@ -164,3 +164,15 @@ def looks_hallucinated(hindi_text):
     parts = [normalize(x) for x in re.split(r"[।.!?]+", hindi_text or "")]
     parts = [x for x in parts if x]
     return len(parts) >= 2 and len(set(parts)) < len(parts)
+
+
+ROMAN_HINDI = re.compile(r"\b(karo|kar do|kardo|band|bandh|bund|chalu|chaalu|bujha|bujhao|batti|awaaz|awaz|aawaz|badhao|badha|kam karo|kholo|khol do|chalao|lagao|roko|ruko|wapas|agla|pichla|tez|dheema|zyada|jyada|kya|kyun|kaise|mujhe|batao|bata do|hai|nahi|haan|acha|accha|theek|thik)\b", re.I)
+
+
+def clearly_english(text):
+    """A plain English sentence (4+ English words, no Devanagari, no romanised Hindi words): the quick English model got it right, so the big
+    multilingual model need not hear it again. Hindi said in Roman letters ("light band karo") is NOT clearly English."""
+    t = text or ""
+    if re.search(r"[\u0900-\u097F]", t) or ROMAN_HINDI.search(t):
+        return False
+    return len(re.findall(r"[A-Za-z']+", t)) >= 4
