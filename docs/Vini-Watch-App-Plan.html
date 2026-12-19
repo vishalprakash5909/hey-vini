@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vini on your Galaxy Watch 6: Plan</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1c2330;font-size:10.2pt;line-height:1.5;margin:0}
+h1{font-size:23pt;color:#12399b;margin:0 0 4px}
+h2{font-size:13.5pt;color:#12399b;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid #dfe6f5;page-break-after:avoid}
+h3{font-size:11pt;margin:12px 0 4px;page-break-after:avoid}
+p{margin:6px 0} .sub{color:#6b7587;font-size:9.5pt;margin-bottom:10px}
+.goal{background:#eef3fc;border-left:4px solid #12399b;padding:9px 12px;margin:10px 0}
+.warn{background:#fff6e5;border-left:4px solid #d98a00;padding:9px 12px;margin:10px 0}
+.ok{background:#eaf7ef;border-left:4px solid #2a9456;padding:9px 12px;margin:10px 0}
+ul,ol{margin:6px 0 6px 18px;padding:0} li{margin:2px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.3pt} tr{page-break-inside:avoid}
+th{background:#f3f6fb;text-align:left} th,td{border:1px solid #dfe6f5;padding:5px 8px;vertical-align:top}
+code,.m{font-family:Menlo,monospace;font-size:8.7pt;background:#f3f5f9;padding:0 3px;border-radius:3px}
+pre{font-family:Menlo,monospace;font-size:8.3pt;background:#f3f5f9;padding:8px 10px;border-radius:4px;line-height:1.35;white-space:pre-wrap}
+.pb{page-break-before:always}
+</style></head><body>
+<h1>Vini on your Galaxy Watch 6: push-to-talk app</h1>
+<div class="sub">Plan written 2026-12-20 for Vi (Samsung Galaxy Watch 6, Wear OS 5, paired with the S26 Ultra). <b>Status: PLAN ONLY. Nothing has been installed, built or registered.</b> Waiting for Vi's approval. Companion to Vini-Phone-App-Plan.pdf (the phone app, already live).</div>
+
+<div class="goal">Goal: a "Vini" app and a watch tile. Tap the tile, hold the big button, speak in English or Hindi, and Vini answers on your wrist (text, a short buzz, optionally spoken) and does the same things as at home: TV, lights, answers from your apps. Push-to-talk only: the watch never listens by itself. Free, installed straight onto the watch over Wi-Fi (no Play Store, no developer account).</div>
+
+<h2>1. The honest answers first</h2>
+<table>
+<tr><th style="width:26%">Question</th><th>Answer</th></tr>
+<tr><td>Can the watch run a web app like the phone one?</td><td><b>No.</b> The Galaxy Watch has no full browser and no "Add to Home screen". A small <b>native Wear OS app</b> is needed (Kotlin, Jetpack Compose for Wear OS). The phone app's server is reused as it is; only a thin client is new.</td></tr>
+<tr><td>Is it free?</td><td><b>Yes.</b> Android Studio, the Android SDK and the JDK are free. The app is installed by "ADB over Wi-Fi" (a debug install). No Play Store, no $25 developer fee, no subscription.</td></tr>
+<tr><td>Hey Vini always listening on the watch?</td><td><b>No, by design.</b> Always-on listening would empty the battery in a few hours. Push-to-talk (you agreed) uses the mic for only a few seconds at a time.</td></tr>
+<tr><td>Does it work away from home?</td><td><b>Yes, with one design choice for you to make</b> (section 5): the watch needs its own safe way into the Mac, because a watch cannot type an email one-time code and Tailscale is not officially supported on Wear OS.</td></tr>
+</table>
+
+<h2>2. What the Mac has today (checked 2026-12-20)</h2>
+<table>
+<tr><th style="width:26%">Need</th><th>Found</th><th style="width:32%">To do</th></tr>
+<tr><td>Java (JDK 17+)</td><td>Not installed (<code>/usr/bin/java</code> is only a stub).</td><td>Install a free JDK (Homebrew <code>openjdk@17</code>, about 300 MB).</td></tr>
+<tr><td>Android SDK, Gradle, Kotlin</td><td>None.</td><td>Command-line tools only (no full Android Studio): SDK platform 34, build-tools, Gradle wrapper downloaded by the project. About 2.5 to 3.5 GB on the <b>external drive</b> (<code>/Volumes/Expansion/tools/android-sdk</code>), nothing on the internal SSD except caches.</td></tr>
+<tr><td>adb</td><td>Present (<code>/opt/homebrew/bin/adb</code>, already used for the TV).</td><td>None.</td></tr>
+<tr><td>Disk</td><td>Drive: 897 GB free. Internal: 181 GB free.</td><td>None.</td></tr>
+<tr><td>Memory</td><td>Swap 3.6 of 5 GB in use (see the speed report). A Gradle build uses about 1.5 to 2.5 GB for a few minutes.</td><td>I build <b>once, while the TV is idle</b>, with Gradle limited to 1.5 GB (<code>org.gradle.jvmargs=-Xmx1536m</code>), then stop the Gradle daemon so the memory is returned. No always-running cost; the watch app costs the Mac nothing when idle.</td></tr>
+<tr><td>Vini server for clients</td><td>The phone server (<code>phone.py</code>, port 8326, <code>vini.vedassync.in</code>) already has <code>/api/say</code> (text), <code>/api/audio</code> (16 kHz mono WAV, 20 s cap) and fixed quick buttons.</td><td>Add a small <code>/api/watch</code> route (section 4). The same Vini brain answers.</td></tr>
+</table>
+
+<h2>3. What you get on the watch</h2>
+<ul>
+<li><b>Big talk button</b> in the middle of the screen. Hold to talk, release to send (or tap once to start, tap to stop: your choice in the app's settings). The ring around it shows listening, thinking, answered.</li>
+<li><b>Quick buttons</b> (swipe up): Pause/Play, Volume +/-, Mute, Lights off, Lights on, Movie mode. They send only the fixed phrases already in <code>phone.QUICK</code>, with no speech needed.</li>
+<li><b>Reply on the wrist:</b> text on screen in English or Devanagari, a short haptic buzz (one pulse = done, two pulses = problem), and <b>optionally</b> spoken by the watch's own text-to-speech (default off, so the movie is not interrupted; speaker or Bluetooth earbuds).</li>
+<li><b>Tile and complication:</b> a Wear OS Tile (swipe from the watch face) with the talk button and three quick buttons, plus a watch-face complication, so launch is one tap. The Galaxy Watch's double-pinch or a side-key long-press can also start the app (set once in watch settings).</li>
+<li><b>Same brain as at home:</b> TV and lights, Hindi commands, Claude chat with read-only answers from your apps, same safety rules and closed action list. Spoken text never reaches a shell.</li>
+</ul>
+
+<h2>4. How it fits together</h2>
+<pre>
+ Galaxy Watch 6 (Wear OS app)
+   record 16 kHz mono WAV (max 20 s)  or  a quick-button key
+        |  HTTPS  (Wi-Fi at home, or the watch's own LTE/Wi-Fi, or the phone's connection when paired)
+        v
+   vini.vedassync.in  --Cloudflare Access (service token for the watch)--> Cloudflare tunnel
+        v
+   Mac 127.0.0.1:8326  phone server inside the Hey Vini agent
+        |  POST /api/watch/audio  or  /api/watch/quick   (new, watch-only routes)
+        |  whisper (English + Hindi) -> same Vini brain -> reply text (+ language tag)
+        v
+   JSON back: { "text": "...", "ok": true, "lang": "en" }  -> shown, buzzed, optionally spoken on the watch
+</pre>
+<table>
+<tr><th style="width:26%">Piece</th><th>Design</th></tr>
+<tr><td>Server change</td><td>In <code>apps/8325-hey-vini</code> (<code>phone.py</code>, tests in <code>tests/test_phone.py</code>): two routes <code>/api/watch/audio</code> and <code>/api/watch/quick</code>. They reuse <code>Phone.hear</code> and <code>Phone.quick</code>. The watch identity may reach <b>only these two routes</b>: it cannot fetch the app pages or any other API. Existing phone behaviour is unchanged. Body cap stays 1 MB.</td></tr>
+<tr><td>Registration (house rules)</td><td>No new port and no new domain: the watch uses the existing app <code>vini-phone</code> (port 8326, <code>vini.vedassync.in</code>), already in <code>security/access/users.yaml</code>. A second Cloudflare Access policy for the watch is added through the existing access-sync tooling, and I will show you the plan output before applying anything. The Cloudflare token is never printed.</td></tr>
+<tr><td>Watch app code</td><td>New repo-folder <code>apps/8325-hey-vini/watch/</code> (Kotlin, Compose for Wear OS, about 600 lines): <code>MainActivity</code> (talk screen), <code>QuickScreen</code>, <code>ViniTile</code>, <code>ViniClient</code> (HTTPS, OkHttp), <code>Recorder</code> (AudioRecord to WAV), <code>Settings</code> (reply speech on/off). One permission asked on first run: microphone. No location, contacts or storage permissions. The built <code>.apk</code> is kept out of git (it contains the watch token); only source is published.</td></tr>
+<tr><td>Timing</td><td>Expected 2 to 4 s after release for a device command (about the same as the phone app), a few seconds more for a Claude answer. The new timing log lines will show each stage for the watch too.</td></tr>
+</table>
+
+<h2 class="pb">5. Away from home: three routes compared (needs your choice)</h2>
+<p>At home the watch reaches the Mac over the home Wi-Fi like the phone does. Away from home you suggested the route you already know: <b>watch, then phone, then the phone's Tailscale VPN, then the Mac</b>. That is evaluated first below. What I verified on your setup today: the Mac runs Tailscale (container <code>tailscale</code>, node <code>vol1-home</code>, 100.103.19.30, name <code>vol1-home.tail3fa118.ts.net</code>) and your S26 Ultra (<code>vishals-s26-ultra</code>) is on the same tailnet. A tailnet-only forward for port 8326 does not exist yet; adding one is a change to <code>infra/vpn/serve.json</code> that I would show you first.</p>
+<table>
+<tr><th style="width:18%">Route</th><th>How it works</th><th style="width:34%">Honest assessment</th></tr>
+<tr><td><b>A. Watch &rarr; phone companion &rarr; Tailscale &rarr; Mac</b></td><td>A tiny second app on the S26 Ultra receives the watch's message over the Wear OS Data Layer (<code>MessageClient</code>, Bluetooth/Wi-Fi between the paired devices) and forwards it to <code>http://vol1-home.tail3fa118.ts.net:8326</code> through the phone's Tailscale VPN. The answer travels back the same way. No Cloudflare token on the watch at all.</td><td><b>Most reliable for the VPN part, because the request is made by the phone's own app, which certainly goes through the phone's VPN.</b> Costs: a <b>second APK</b> (about 250 lines, free, sideloaded on the S26 Ultra with the same adb steps, plus "allow unrestricted battery" for it), and it only works while the watch is paired and in range of the phone. Tailscale must stay on (you already keep it on).</td></tr>
+<tr><td><b>B. Watch direct (Wi-Fi, LTE or phone proxy) + Cloudflare Access service token</b></td><td>The watch app calls <code>https://vini.vedassync.in</code> itself with a revocable service token (12 months, two watch routes only).</td><td>One APK only, works even if the phone is off, and independent of Tailscale. Costs: a long-lived token sits on the watch (risk and revoke steps below). Over the phone's Bluetooth proxy it works as normal internet.</td></tr>
+<tr><td><b>C. Hybrid (my recommendation, in two stages)</b></td><td>Stage 1: build the watch app with route B (home Wi-Fi works immediately, token optional). Stage 2: only if the VPN test below shows route A is needed or preferred, add the phone companion and let the watch use it first and B as the fallback.</td><td>Delivers the working watch quickly and keeps the token optional; avoids building a second app before we know it is needed.</td></tr>
+</table>
+<div class="warn"><b>What is uncertain (not verified):</b><ul>
+<li>Whether network traffic made by a <b>watch app itself</b> rides the phone's Tailscale VPN. As far as I know, a Wear OS watch uses the phone's connection through the Bluetooth proxy, but an Android VPN on the phone normally does <b>not</b> cover the watch's own sockets (the watch is a separate device). So "watch app talks to the tailnet address by itself" most likely does <b>not</b> work. This is exactly why route A has the phone make the call.</li>
+<li>Tailscale on Wear OS itself is not officially supported, so the watch cannot join the tailnet by itself.</li>
+<li>A phone companion is only as dependable as Android lets a background app be. Samsung's battery manager can freeze it; it needs "unrestricted" battery and a foreground notification to stay reachable.</li>
+<li>Latency through the phone: a few hundred milliseconds more per hop, not noticeable.</li></ul></div>
+<h3>How I would test the VPN path with your real devices before building the rest (about 20 minutes, free)</h3>
+<ol>
+<li><b>Mac side:</b> I add a read-only test page on a throwaway port reachable only through the tailnet forward (it just answers "hello" and logs the caller's address and a count). Nothing of Vini changes.</li>
+<li><b>Test 1, phone itself:</b> on the S26 Ultra with Tailscale on and mobile data only (Wi-Fi off), open the tailnet address in Chrome. Expect "hello": proves the phone to Mac leg.</li>
+<li><b>Test 2, the watch app itself:</b> a 30-line throwaway watch app (needs the JDK and SDK from step 1 of the build plan) that makes one HTTP call to the tailnet address and shows the result. Run it with the watch on Bluetooth only (watch Wi-Fi off, phone on mobile data, Tailscale on). If it shows "hello", the watch's traffic does ride the phone's VPN and route A is not needed. If it times out, route A or B is required.</li>
+<li><b>Test 3, route A leg:</b> the same throwaway sends the request through the Data Layer to a minimal phone relay that calls the tailnet address. If this works, route A is proven.</li>
+<li>The Mac log shows which caller addresses arrived, so we know which path was used. The test page is removed afterwards.</li>
+</ol>
+<p><b>My recommendation:</b> stage 1 of route C (build the watch app with route B, tested at home), and run test 2 as part of the first build. Then decide on the phone companion with real numbers. If you do not want any token on the watch, tell me and I go straight to route A (it is more work but keeps the watch free of secrets).</p>
+<div class="warn"><b>Risk with route B if the watch is lost or stolen.</b> Anyone who extracts the token from the watch could send Vini the allowed commands (lights, TV, volume, ask questions) until it is revoked. They could <b>not</b> open the dashboard, the phone app pages, your other apps or the vault, because the token is accepted on two routes only and Vini's own safety rules (read-only app answers, no payments, no secrets) still apply. Samsung's screen lock and "Find my watch" are your first protection.<br>
+<b>Revoke:</b> one command on the Mac, <code>/Volumes/Expansion/apps/8325-hey-vini/bin/watch-revoke</code> (written with the build): it deletes the token at Cloudflare and sets <code>[watch] enabled = false</code>. The watch then gets 403 and shows "Vini access removed". <code>watch-issue</code> makes a new one. The token also expires by itself after 12 months. Route A has no such risk: the phone holds no extra secret, and a lost watch is cut off by unpairing it from the phone. Every watch request is logged (7-day retention).</div>
+
+<h2>6. Battery and behaviour</h2>
+<ul>
+<li><b>No listening in the background.</b> The mic opens only while you hold the button (max 20 s, then it stops itself). The app holds no background service, wake lock or periodic job.</li>
+<li><b>Network only on use:</b> one HTTPS request per press. A Galaxy Watch 6 normally loses well under 1 percent of battery for a handful of presses a day.</li>
+<li><b>Screen:</b> uses the normal watch timeout; the reply screen dims after 10 s.</li>
+<li><b>Offline/slow:</b> if the Mac or the internet is unreachable the watch buzzes twice and says "Can't reach Vini". Nothing is queued or retried by itself, so a lights command can never fire late.</li>
+</ul>
+
+<h2>7. Rest mode, logging and secrets</h2>
+<ul>
+<li><b>Rest mode:</b> the watch button works like the phone button. While Vini is resting, a press reaches her, she shows the cute rest line but takes no actions, and "Activate Vini" (spoken into the watch) or the phone app's wake button brings her back, exactly as the phone app does today. The state file is shared.</li>
+<li><b>Logging:</b> each watch request logs <code>watch: audio 3.1s</code> plus what was heard, the action and what Vini answered (<code>said[watch]</code>), under the same transcript logging you keep ON, 7-day retention. Per-stage timings included.</li>
+<li><b>Secrets:</b> the watch token lives in OpenBao (<code>apps/vini-watch</code>) and on the watch only. It is never printed, never in a repo, never in chat. The app asks for it by a one-time setup file pushed with adb from the vault, then deleted from the Mac's temp folder.</li>
+<li>Do not dictate passwords or card numbers to the watch; spoken text is processed like everything else Vini hears.</li>
+</ul>
+
+<h2 class="pb">8. Sideload steps for you (after approval)</h2>
+<p>I do the Mac side. You do these on the watch; all Mac commands use full paths.</p>
+<ol>
+<li><b>Same Wi-Fi.</b> The watch and the Mac must be on the home Wi-Fi (the watch may need Wi-Fi turned on in Settings, Connections, Wi-Fi).</li>
+<li><b>Developer options.</b> Watch: Settings, About watch, Software information, tap Software version 5 times. Back to Settings, Developer options.</li>
+<li><b>ADB debugging</b> and <b>Debug over Wi-Fi</b>: switch both on. Tap "Pair new device"; the watch shows a pairing code, an IP and a pairing port.</li>
+<li><b>Pair from the Mac</b> (I give you the exact line with your IP and the code):
+<pre>/opt/homebrew/bin/adb pair &lt;watch-ip&gt;:&lt;pairing-port&gt;</pre> then the code when asked.</li>
+<li><b>Connect</b> (the main Wi-Fi debugging port shown on the watch):
+<pre>/opt/homebrew/bin/adb connect &lt;watch-ip&gt;:&lt;debug-port&gt;</pre></li>
+<li><b>Install.</b> I run <code>/opt/homebrew/bin/adb -s &lt;watch-ip&gt;:&lt;debug-port&gt; install -r /Volumes/Expansion/apps/8325-hey-vini/watch/build/vini-watch.apk</code> and push the token setup file. You allow the microphone on the watch when asked.</li>
+<li><b>Add the tile:</b> on the watch face, swipe to the end of the tiles, tap +, choose Vini. Optional: Settings, Advanced features, Customize keys, so a long press of the Home key opens Vini.</li>
+<li><b>Turn Developer options off again</b> afterwards if you like: the app keeps working.</li>
+</ol>
+<p>Where this can fail: the watch stops being reachable if it sleeps (wake it before connecting); the Wi-Fi debugging port changes each time it is enabled; some watches ask to allow the computer's fingerprint once. A debug-signed app also needs reinstalling about once a year or when its signing key expires; I will note the date in the memory file.</p>
+
+<h2>9. Build plan, effort and cost</h2>
+<table>
+<tr><th style="width:5%">#</th><th style="width:55%">Step</th><th>Where / cost</th></tr>
+<tr><td>1</td><td>Install JDK 17 and Android command-line tools; accept licences.</td><td>Drive, about 3 GB, free. Only after your yes.</td></tr>
+<tr><td>1b</td><td>Tailscale test (section 5): throwaway tailnet-only hello page, then the 30-line test watch app, run on your devices.</td><td>Free, about 20 minutes with you.</td></tr>
+<tr><td>2</td><td>Server: watch routes, service-token check (and a tailnet-caller check if route A is chosen), tests (aim: no existing test changes; 641 plus new).</td><td>Vini agent reload by me (<code>launchctl kickstart</code>), as for every Vini change.</td></tr>
+<tr><td>3</td><td>Cloudflare (route B only): create the "vini-watch" service token and its Service Auth policy via the existing access-sync (plan first, then apply on your yes). Token goes to the vault.</td><td>Free. Needs your "yes apply" because it changes Cloudflare Access.</td></tr>
+<tr><td>4</td><td>Write and build the watch app (Gradle, one build, then stop the daemon).</td><td>About 1 to 2 hours of work; build takes minutes.</td></tr>
+<tr><td>5</td><td>Install on your watch together (section 8), test: lights off, volume, a Hindi command, a question, rest/wake, away-from-home test on mobile data.</td><td>You and me, about 20 minutes.</td></tr>
+<tr><td>6</td><td>Docs: guide PDF <code>Vini-Watch-App-Guide.pdf</code>, README, CLAUDE.md, CHANGELOG, STATE, memory, <code>publish-app.sh 8325-hey-vini</code> (source only, no token, no apk).</td><td>Me.</td></tr>
+</table>
+
+<h2>10. Decisions for you</h2>
+<ol>
+<li><b>Approve this plan?</b> Reply "yes build watch app" and I start at step 1.</li>
+<li><b>Away-from-home route (section 5):</b> I recommend <b>C: build with B first, run the Tailscale test (test 2), then add the phone companion (A) only if needed</b>. Say "go straight to A" if you want no token on the watch, or "watch at home only" for Wi-Fi at home with nothing away.</li>
+<li><b>Reply spoken on the watch?</b> Default off (silent text and buzz). Say "speak replies" to default it on.</li>
+<li>Is your Galaxy Watch 6 the Bluetooth or the LTE model? (LTE works with the watch's own data; Bluetooth uses the phone's connection when paired, otherwise Wi-Fi.)</li>
+</ol>
+<div class="ok">Nothing is installed or changed until you reply. This document is the whole plan.</div>
+</body></html>
