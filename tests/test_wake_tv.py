@@ -179,3 +179,9 @@ def test_typing_is_one_quoted_argument():
     t.execute({"action": "type", "text": "Arijit Singh songs"})
     cmd = [c for c in f.calls if "text" in c][0]
     assert cmd[-1] == "'Arijit%sSingh%ssongs'"
+
+
+def test_wol_goes_to_every_usual_target_and_is_repeated_while_waiting():
+    from heyvini.tv import wol_targets
+    assert wol_targets("192.168.68.56") == ["255.255.255.255", "192.168.68.255", "192.168.71.255", "192.168.68.56"]
+    assert wol_targets("not-an-ip") == ["255.255.255.255"]

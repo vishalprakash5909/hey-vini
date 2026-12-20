@@ -18,6 +18,18 @@ def default_runner(argv, timeout=10):
     return r.returncode, (r.stdout or "").strip()
 
 
+def wol_targets(host):
+    """Where to send the Wake-on-LAN packet (Vi 2026-12-20: the TV in deep standby did not wake from the one limited broadcast): the limited
+    broadcast, the directed broadcasts of the usual home subnets (/24 and /22: Vi's network is 192.168.68.0/22) and the TV itself."""
+    out = ["255.255.255.255"]
+    try:
+        a, b, c, d = [int(x) for x in host.split(".")]
+        out += [f"{a}.{b}.{c}.255", f"{a}.{b}.{c | 3}.255", host]
+    except ValueError:
+        pass
+    return list(dict.fromkeys(out))
+
+
 def wol_packet(mac):
     b = bytes.fromhex(mac.replace(":", "").replace("-", ""))
     if len(b) != 6:
@@ -81,8 +93,13 @@ class TV:
         pkt = wol_packet(self.mac)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for _ in range(3):
-            s.sendto(pkt, ("255.255.255.255", 9))
+        for addr in wol_targets(self.host):
+            for port in (9, 7):
+                try:
+                    for _ in range(2):
+                        s.sendto(pkt, (addr, port))
+                except OSError:
+                    pass
         s.close()
         return True
 
@@ -546,8 +563,10 @@ class TV:
                 return "Turning the TV on."
             self.log("power_on method=wol (adb unreachable: deep standby)")
             self.send_wol()
-            for _ in range(6):
+            for i in range(8):
                 self.sleep(5)
+                if i in (2, 5):
+                    self.send_wol()                  # a TV in deep standby often needs the packet again
                 if self.ensure():
                     self.key("power_on")
                     return "Turning the TV on."
