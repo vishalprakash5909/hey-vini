@@ -64,6 +64,53 @@ def arp_lookup(mac):
     return None
 
 
+def arp_mac_of(ip):
+    """The MAC the Mac's ARP table has for this IP, or None."""
+    try:
+        out = subprocess.run(["arp", "-n", ip], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r" at ([0-9a-fA-F:]+) on", out)
+    return norm_mac(m.group(1)) if m else None
+
+
+def local_hosts(max_hosts=1024, containing=None):
+    """Every usable address of the Mac's own private networks (read from ifconfig), capped so a huge subnet is never swept."""
+    import ipaddress
+    try:
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    hosts = []
+    for ip, mask in re.findall(r"inet (\d+\.\d+\.\d+\.\d+) netmask (0x[0-9a-f]+)", out):
+        net = ipaddress.ip_network(f"{ip}/{ipaddress.ip_address(int(mask, 16))}", strict=False)
+        if containing and ipaddress.ip_address(containing) not in net:
+            continue
+        if net.is_private and not ip.startswith("127.") and net.num_addresses <= max_hosts + 2:
+            hosts += [str(h) for h in net.hosts() if str(h) != ip]
+    return hosts
+
+
+def sweep_network(hosts=None, workers=64, containing=None):
+    """Silent subnet sweep: one tiny UDP datagram to every address of the local network makes the Mac resolve each one (ARP), so every device's
+    MAC lands in the ARP table. Nothing is read from or changed on those devices."""
+    from concurrent.futures import ThreadPoolExecutor
+    hosts = local_hosts(containing=containing) if hosts is None else hosts
+
+    def poke(h):
+        try:
+            sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sk.settimeout(0.2)
+            sk.sendto(b"\0", (h, 9))
+            sk.close()
+        except OSError:
+            pass
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(poke, hosts))
+    time.sleep(1.0)                                     # let the ARP replies arrive
+    return len(hosts)
+
+
 class Cancelled(Exception):
     pass
 
@@ -73,6 +120,8 @@ class TV:
         self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
         self.mac, self.apps = cfg.get("mac"), dict(cfg.get("apps", {}))
         self.host_file, self.arp = cfg.get("host_file"), cfg.get("arp", arp_lookup)
+        self.arp_of, self.sweep, self.clock = cfg.get("arp_of", arp_mac_of), cfg.get("sweep", sweep_network), cfg.get("clock", time.time)
+        self._last_sweep = 0.0
         try:                                            # the TV's last known address (the router may hand it a new one)
             saved = open(self.host_file).read().strip() if self.host_file else ""
             if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", saved):
@@ -108,12 +157,25 @@ class TV:
         code, out = self._adb("get-state", timeout=5)
         return code == 0 and out.strip() == "device"
 
+    def mac_ok(self):
+        """False only when the Mac's ARP table says a DIFFERENT device now sits at the saved address (unknown = fine)."""
+        if self.dry or not self.mac:
+            return True
+        seen = self.arp_of(self.host)
+        return not seen or seen == norm_mac(self.mac)
+
     def rediscover(self):
-        """The router (DHCP) can give the TV a new address (Vi 2026-12-25: .56 became .58 and Vini said "can't reach the TV"). Look the TV's MAC up
-        in the ARP table; if it sits at another address, switch to it and remember it. Never scans anything."""
+        """Devices are found by MAC, never trusted by IP (Vi 2026-12-25: the router moved the TV from .56 to .58 and Vini said "can't reach the TV").
+        Look the MAC up in the ARP table; if it is missing, sweep the local network (silent, at most once per 30 s) and look again. If the TV
+        sits at another address, switch to it and remember it (state/tv-host.txt)."""
         if self.dry or not self.mac:
             return False
         ip = self.arp(self.mac)
+        if not ip and self.clock() - self._last_sweep >= 30:
+            self._last_sweep = self.clock()
+            self.log("tv: not at its saved address; sweeping the local network to find it by MAC")
+            self.sweep() if self.sweep is not sweep_network else sweep_network(containing=self.host)    # only the TV's own network
+            ip = self.arp(self.mac)
         if not ip or ip == self.host:
             return False
         self.log(f"tv moved: {self.host} -> {ip} (found by MAC)")
@@ -126,6 +188,11 @@ class TV:
         return True
 
     def ensure(self):
+        if not self.mac_ok():                           # another device took the TV's old address: do not talk to it
+            self.log(f"tv: {self.host} now belongs to another device (MAC differs)")
+            if self.rediscover() and self.connect() and self.reachable():
+                return True
+            return False
         if self.reachable() or (self.connect() and self.reachable()):
             return True
         return self.rediscover() and self.connect() and self.reachable()

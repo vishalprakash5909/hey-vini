@@ -212,3 +212,55 @@ def test_arp_lookup_matches_macs_written_in_any_style(monkeypatch):
     monkeypatch.setattr(tvmod.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
     assert tvmod.arp_lookup("0A-BB-CC-00-11-22") == "192.168.68.58"
     assert tvmod.arp_lookup("11:22:33:44:55:66") is None
+
+
+def _moved_tv(tmp_path, arp, arp_of, sweeps, now=[1000.0]):
+    def fake(argv, timeout=10):
+        if "get-state" in argv:
+            return (0, "device\n") if "192.168.68.58:5555" in argv else (1, "")
+        if "connect" in argv:
+            return (0, "connected to " + argv[-1]) if argv[-1] == "192.168.68.58:5555" else (1, "failed to connect")
+        return 0, ""
+    cfg = dict(CFG, host="192.168.68.56", mac="AA:BB:CC:00:11:22", host_file=str(tmp_path / "h.txt"), arp=arp, arp_of=arp_of,
+               sweep=lambda: sweeps.append(1), clock=lambda: now[0])
+    return TV(cfg, runner=fake, sleeper=lambda s: None, log=lambda m: None), now
+
+
+def test_tv_not_in_arp_table_triggers_one_silent_sweep_then_is_found(tmp_path):
+    sweeps, table = [], {}
+    t, now = _moved_tv(tmp_path, lambda mac: table.get("ip"), lambda ip: None, sweeps)
+    t.sweep = lambda: (sweeps.append(1), table.update(ip="192.168.68.58"))
+    assert t.ensure() and t.serial == "192.168.68.58:5555" and len(sweeps) == 1
+
+
+def test_sweeps_are_rate_limited_to_one_per_30_seconds(tmp_path):
+    sweeps = []
+    t, now = _moved_tv(tmp_path, lambda mac: None, lambda ip: None, sweeps)
+    assert not t.ensure() and not t.ensure() and len(sweeps) == 1
+    now[0] += 31
+    assert not t.ensure() and len(sweeps) == 2
+
+
+def test_a_different_device_at_the_saved_address_is_detected_by_mac(tmp_path):
+    sweeps = []
+    t, now = _moved_tv(tmp_path, lambda mac: "192.168.68.58", lambda ip: "de:ad:be:ef:00:01", sweeps)
+    assert not t.mac_ok()
+    assert t.ensure() and t.host == "192.168.68.58"
+
+
+def test_local_hosts_stay_within_private_small_networks(monkeypatch):
+    import subprocess as sp
+    from heyvini import tv as tvmod
+    out = "inet 127.0.0.1 netmask 0xff000000\ninet 192.168.68.60 netmask 0xfffffc00 broadcast 192.168.71.255\ninet 10.0.0.5 netmask 0xff000000\n"
+    monkeypatch.setattr(tvmod.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
+    h = tvmod.local_hosts()
+    assert len(h) == 1021 and "192.168.68.60" not in h and "192.168.70.1" in h and not any(x.startswith("10.") for x in h)
+
+
+def test_sweep_is_limited_to_the_network_that_holds_the_device(monkeypatch):
+    import subprocess as sp
+    from heyvini import tv as tvmod
+    out = "inet 192.168.68.60 netmask 0xfffffc00\ninet 172.16.5.2 netmask 0xffffff00\n"
+    monkeypatch.setattr(tvmod.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
+    h = tvmod.local_hosts(containing="192.168.68.56")
+    assert len(h) == 1021 and not any(x.startswith("172.") for x in h)

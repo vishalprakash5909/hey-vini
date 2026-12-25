@@ -39,3 +39,6 @@ Risky code, protected files and fewer tests are refused. Plan and limits: `docs/
 ## Rest mode (2026-12-18)
 "Shut up Vini", "good bye Vini", "Vini go offline", "Vini chup", "so jao" put Vini to rest: she still listens and logs everything but takes no actions and gives no answers.
 "Activate Vini", "come back Vini", "good morning Vini", "welcome back Vini" wake her. The mode survives restarts (`state/rest.json`); the phone app still works.
+
+## Device addresses
+Devices are located by MAC address, so a router address change does not break Vini: the TV is re-found through the ARP table (plus a silent, rate-limited sweep of its own network) and WiZ bulbs by a getPilot rescan. The last known TV address is kept in `state/tv-host.txt`.
