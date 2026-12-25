@@ -208,7 +208,7 @@ def test_tv_found_again_by_mac_when_the_router_gives_it_a_new_address(tmp_path):
 def test_arp_lookup_matches_macs_written_in_any_style(monkeypatch):
     import subprocess as sp
     from heyvini import tv as tvmod
-    out = "? (192.168.68.58) at a:b:cc:0:11:22 on en0 ifscope [ethernet]\n? (192.168.68.9) at 1:2:3:4:5:6 on en0 ifscope [ethernet]\n"
+    out = "? (192.168.68.58) at a:bb:cc:0:11:22 on en0 ifscope [ethernet]\n? (192.168.68.9) at 1:2:3:4:5:6 on en0 ifscope [ethernet]\n"
     monkeypatch.setattr(tvmod.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
     assert tvmod.arp_lookup("0A-BB-CC-00-11-22") == "192.168.68.58"
     assert tvmod.arp_lookup("11:22:33:44:55:66") is None
