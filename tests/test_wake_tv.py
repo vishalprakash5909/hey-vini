@@ -185,3 +185,30 @@ def test_wol_goes_to_every_usual_target_and_is_repeated_while_waiting():
     from heyvini.tv import wol_targets
     assert wol_targets("192.168.68.56") == ["255.255.255.255", "192.168.68.255", "192.168.71.255", "192.168.68.56"]
     assert wol_targets("not-an-ip") == ["255.255.255.255"]
+
+
+def test_tv_found_again_by_mac_when_the_router_gives_it_a_new_address(tmp_path):
+    calls = []
+
+    def fake(argv, timeout=10):
+        calls.append(argv)
+        if "get-state" in argv:
+            return (0, "device\n") if "192.168.68.58:5555" in argv else (1, "")
+        if "connect" in argv:
+            return (0, "connected to " + argv[-1]) if argv[-1] == "192.168.68.58:5555" else (1, "failed to connect")
+        return 0, ""
+    cfg = dict(CFG, host="192.168.68.56", mac="AA-BB-CC-00-11-22", host_file=str(tmp_path / "h.txt"), arp=lambda mac: "192.168.68.58")
+    t = TV(cfg, runner=fake, sleeper=lambda s: None, log=lambda m: None)
+    assert t.ensure()
+    assert t.serial == "192.168.68.58:5555" and (tmp_path / "h.txt").read_text().strip() == "192.168.68.58"
+    t2 = TV(dict(cfg, host="192.168.68.56"), runner=fake, sleeper=lambda s: None, log=lambda m: None)
+    assert t2.host == "192.168.68.58"                  # remembered across restarts
+
+
+def test_arp_lookup_matches_macs_written_in_any_style(monkeypatch):
+    import subprocess as sp
+    from heyvini import tv as tvmod
+    out = "? (192.168.68.58) at a:b:cc:0:11:22 on en0 ifscope [ethernet]\n? (192.168.68.9) at 1:2:3:4:5:6 on en0 ifscope [ethernet]\n"
+    monkeypatch.setattr(tvmod.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
+    assert tvmod.arp_lookup("0A-BB-CC-00-11-22") == "192.168.68.58"
+    assert tvmod.arp_lookup("11:22:33:44:55:66") is None

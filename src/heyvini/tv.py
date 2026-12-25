@@ -41,6 +41,29 @@ def clean_typed_text(text):
     return re.sub(r"[^A-Za-z0-9 .,@_+:/'?!#-]", "", str(text))[:120]
 
 
+def norm_mac(m):
+    try:
+        return ":".join("%02x" % int(x, 16) for x in re.split(r"[:-]", str(m).strip()))
+    except ValueError:
+        return ""
+
+
+def arp_lookup(mac):
+    """The IP the Mac's ARP table has for this MAC, or None (read-only: no scan, no packets to other devices)."""
+    want = norm_mac(mac)
+    if not want:
+        return None
+    try:
+        out = subprocess.run(["arp", "-an"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        m = re.search(r"\(([\d.]+)\) at ([0-9a-fA-F:]+) on", line)
+        if m and norm_mac(m.group(2)) == want:
+            return m.group(1)
+    return None
+
+
 class Cancelled(Exception):
     pass
 
@@ -48,8 +71,15 @@ class Cancelled(Exception):
 class TV:
     def __init__(self, cfg, runner=default_runner, adb="adb", sleeper=time.sleep, dry_run=False, log=print):
         self.host, self.port = cfg["host"], int(cfg.get("adb_port", 5555))
-        self.serial = f"{self.host}:{self.port}"
         self.mac, self.apps = cfg.get("mac"), dict(cfg.get("apps", {}))
+        self.host_file, self.arp = cfg.get("host_file"), cfg.get("arp", arp_lookup)
+        try:                                            # the TV's last known address (the router may hand it a new one)
+            saved = open(self.host_file).read().strip() if self.host_file else ""
+            if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", saved):
+                self.host = saved
+        except OSError:
+            pass
+        self.serial = f"{self.host}:{self.port}"
         # Config volumes are the numbers on the TV's own volume bar ("screen units"); Android reports ~3x that.
         pass  # wake now MUTES the TV (duck_volume is no longer used)
         self.max_volume = int(cfg.get("max_volume", 20))      # screen units: voice can never set the TV louder than this
@@ -78,8 +108,27 @@ class TV:
         code, out = self._adb("get-state", timeout=5)
         return code == 0 and out.strip() == "device"
 
+    def rediscover(self):
+        """The router (DHCP) can give the TV a new address (Vi 2026-12-25: .56 became .58 and Vini said "can't reach the TV"). Look the TV's MAC up
+        in the ARP table; if it sits at another address, switch to it and remember it. Never scans anything."""
+        if self.dry or not self.mac:
+            return False
+        ip = self.arp(self.mac)
+        if not ip or ip == self.host:
+            return False
+        self.log(f"tv moved: {self.host} -> {ip} (found by MAC)")
+        self.host, self.serial = ip, f"{ip}:{self.port}"
+        if self.host_file:
+            try:
+                open(self.host_file, "w").write(ip + "\n")
+            except OSError:
+                pass
+        return True
+
     def ensure(self):
-        return self.reachable() or (self.connect() and self.reachable())
+        if self.reachable() or (self.connect() and self.reachable()):
+            return True
+        return self.rediscover() and self.connect() and self.reachable()
 
     def key(self, name):
         return self._adb("shell", "input", "keyevent", str(KEY[name]))[0] == 0

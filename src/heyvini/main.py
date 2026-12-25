@@ -40,6 +40,7 @@ def timed(stage, fn):
 class Vini:
     def __init__(self, cfg, dry_run=False, transcribe=None, speak=None):
         self.cfg, self.dry = cfg, dry_run
+        cfg["tv"].setdefault("host_file", str(pathlib.Path(__file__).resolve().parents[2] / "state" / "tv-host.txt"))
         self.tv = TV(cfg["tv"], dry_run=dry_run, log=log)
         self.apps = self.tv.apps            # one shared dict: the sync thread adds apps found on the TV
         self.transcribe = timed("stt-quick", transcribe or (lambda a: stt.transcribe(a, cfg["stt"], cfg["audio"]["sample_rate"])))
